@@ -135,6 +135,25 @@ body[data-st=error] #st{color:var(--e);text-shadow:0 0 18px rgba(255,77,109,.5)}
 .mem{display:flex;gap:6px;justify-content:space-between;align-items:center;border:1px solid var(--b);border-radius:8px;padding:6px 8px}
 .mem.done span{text-decoration:line-through;opacity:.6}
 #gwcode{width:100%;height:180px;font:12px/1.4 ui-monospace,monospace;background:rgba(0,10,25,.7);color:var(--t);border:1px solid var(--b);border-radius:8px}
+/* Auto-Evolução: card holográfico de deploy, hot-patches e painel */
+.hcard.evo{border-color:rgba(56,225,255,.7);box-shadow:0 0 42px rgba(56,225,255,.28),inset 0 0 32px rgba(56,225,255,.08)}
+.hcard.evo::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,transparent 0,rgba(56,225,255,.11) 50%,transparent 100%) no-repeat;background-size:100% 36%;animation:evoscan 3.4s linear infinite}
+@keyframes evoscan{from{background-position:0 -60%}to{background-position:0 160%}}
+.hcard.mini.evo::before,.hcard.mini .evo-act{display:none}
+.evo-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:4px 0 8px}
+.evo-stat{border:1px solid rgba(56,225,248,.25);border-radius:8px;padding:6px 4px;text-align:center;background:rgba(56,225,255,.04)}
+.evo-stat b{display:block;font-size:22px;font-weight:200;color:#eafcff;text-shadow:var(--glow);font-variant-numeric:tabular-nums}
+.evo-stat span{font-size:8.5px;letter-spacing:.16em;color:var(--m)}
+.evo-li{margin:3px 0;padding-left:14px;position:relative;font-size:13.5px}.evo-li::before{content:"›";position:absolute;left:2px;color:var(--c)}
+.evo-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;position:relative}
+.evo-act>*{flex:1 1 150px;min-height:42px;display:inline-flex;align-items:center;justify-content:center;text-align:center;font-size:12px;letter-spacing:.12em}
+.evo-act .big{padding:.6em .8em}
+a.evo-link{color:var(--t);text-decoration:none;background:rgba(56,225,255,.07);border:1px solid var(--b);border-radius:8px;padding:.5em .9em}
+a.evo-link:hover{background:rgba(56,225,255,.16);box-shadow:var(--glow)}
+.evo-code{max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:11px/1.4 ui-monospace,monospace;background:rgba(0,10,25,.7);border:1px solid var(--b);border-radius:8px;padding:8px;margin:6px 0 0;-webkit-user-select:text;user-select:text}
+.discreet{font-size:11px;opacity:.75;background:transparent;border-color:rgba(56,225,248,.2);justify-self:start}
+.evo-act .big:hover{background:linear-gradient(90deg,var(--c2),var(--c));filter:brightness(1.15)}
+@media(max-width:1023px){body:has(#hero-stage .hcard.evo) #cap{display:none}.evo-grid{gap:4px;margin:2px 0 6px}.evo-stat{padding:3px 2px}.evo-stat b{font-size:16px}.evo-stat span{font-size:7.5px;letter-spacing:.1em}}
 /* Layout dual: Ultrawide desktop × Tactical Touch Deck */
 @media(min-width:1024px){.side-hud{display:flex}#mprot{display:none}}
 @media(max-width:1023px){
@@ -280,6 +299,14 @@ export default {
 <button id="gcal">Autorizar Agenda agora</button><div id="gst" class="small"></div>
 </section>
 
+<section id="evosec"><h2>Auto-Evolução</h2>
+<div class="small">Hot-patch instantâneo: diga “Jarvis, mude a cor de…”, “adicione um botão para…” ou “melhore o layout de…”. O patch vale só neste navegador e é reaplicado sempre que o site abre. Atualização permanente: diga “Jarvis, prepare uma atualização para o Claude”. Se um patch quebrar a tela, abra o site com <b>#safe</b> no fim do endereço.</div>
+<div id="hplist"></div>
+<div class="row"><button id="evoGen" type="button">Gerar atualização do núcleo</button><button id="hpRestore" type="button" hidden>Restaurar patches arquivados</button></div>
+<div id="evoStat" class="small"></div>
+<button id="hpClear" type="button" class="discreet">Limpar Hot-Patches Temporários</button>
+</section>
+
 <section><h2>Interface</h2>
 <label class="row">Intensidade dos efeitos <input id="fx" type="range" min=".2" max="1" step=".1"></label>
 </section>
@@ -306,7 +333,7 @@ function say(role,text,srcs){cap(role==="u"?"› "+text:text,role==="err",role==
  $("#log").append(d);$("#log").scrollTop=1e9;return d}
 /* Cartões holográficos: nascem no palco central e depois acoplam no dock inferior. */
 const TAGS={"Clima":"PANORAMA · CLIMA","Fontes consultadas":"RADAR · FONTES","Fontes":"RADAR · FONTES","Agenda":"AGENDA & PRIORIDADES","Imagem gerada":"ESTÚDIO · IMAGEM","Arquivos gerados":"ESTÚDIO · ARQUIVOS","Abrir página":"NAVEGAÇÃO","Ordenação":"LEITURA JARVIS","Análise local":"LEITURA JARVIS","Prioridades":"PRIORIDADES"};
-function card(title,lines,links,nodes,o){o=o||{};const c=el("div","hcard"),b=el("div","body");
+function card(title,lines,links,nodes,o){o=o||{};const c=el("div","hcard"+(o.cls?" "+o.cls:"")),b=el("div","body");if(o.pin)c.dataset.pin="1";
  if(o.big)b.append(el("div","bignum",o.big));(lines||[]).forEach(l=>b.append(el("p","",l)));
  const ls=(links||[]).filter(x=>/^https?:\/\//.test(x.url));
  ls.forEach((x,i)=>{const d=el("div","si"+(i>3?" more":"")),a=el("a","src",x.title||x.url);a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";d.append(a);
@@ -319,7 +346,7 @@ function card(title,lines,links,nodes,o){o=o||{};const c=el("div","hcard"),b=el(
 const Stage={hero:null,timer:0,
  show(c){clearTimeout(this.timer);if(this.hero&&this.hero!==c)this.dock(this.hero);this.hero=c;c.classList.remove("mini","leaving","in");c.classList.add("hero");$("#hero-stage").replaceChildren(c);requestAnimationFrame(()=>requestAnimationFrame(()=>c.classList.add("in")));this.arm(14000)},
  dock(c){c.classList.remove("hero","in","leaving");c.classList.add("mini");const d=$("#card-dock");d.prepend(c);d.scrollLeft=0;while(d.children.length>6)d.lastChild.remove();if(this.hero===c)this.hero=null},
- arm(ms){clearTimeout(this.timer);this.timer=setTimeout(()=>{if(this.hero&&!(typeof AM!=="undefined"&&AM.spk)&&!S.hold)this.dockHero()},ms)},
+ arm(ms){clearTimeout(this.timer);this.timer=setTimeout(()=>{if(this.hero&&!this.hero.dataset.pin&&!(typeof AM!=="undefined"&&AM.spk)&&!S.hold)this.dockHero()},ms)},
  dockHero(){const c=this.hero;if(!c)return;clearTimeout(this.timer);c.classList.add("leaving");setTimeout(()=>{if(c.classList.contains("leaving"))this.dock(c)},380)}};
 
 /* ===== 2. Armazenamento por usuário (IndexedDB) ===== */
@@ -346,7 +373,7 @@ async function enter(p){
  if(/^https:\/\//.test(S.user.pic||"")){$("#av").src=S.user.pic;$("#av").hidden=false}
  $("#who").textContent=S.user.name+" ("+S.user.email+")";
  $("#log").replaceChildren();S.chat.slice(-12).forEach(m=>say(m.role==="user"?"u":"j",m.content));
- Voice.init();buildSettings();setState("idle");autoListen();
+ Voice.init();buildSettings();setState("idle");autoListen();try{Evo.enter()}catch(e){}
  Iris.show().then(()=>{if(S.state==="executing")setState("idle");greetOnce()});
  say("j","Sistemas online, "+nm()+". Com o microfone (🎙) ligado, fale naturalmente; ou digite. Protocolos: “bom dia”, “radar de notícias”, “olho de deus”. 📎 anexa imagens; em ☰ você conecta o Puter (grátis) e as chaves opcionais.")}
 $("#logout").onclick=()=>{sessionStorage.removeItem("jv_cred");sessionStorage.removeItem("jv_sess");AM.want=false;S.keys={};S.pwKey=null;speechSynthesis.cancel();location.reload()};
@@ -653,7 +680,7 @@ const Perf={mode:"—",q:1,f:0,t:performance.now(),fps:0,
 const Pills={ui(){const set=(id,c)=>{const e=$(id);if(e)e.className="pill"+(c?" "+c:"")};set("#pp",S.mem.length||S.tasks.length?"ok":"");set("#pc",navigator.onLine?"ok":"bad");const n=Router.avail("chat").length;set("#ph",n>=2?"ok":n?"":"bad")}};
 addEventListener("online",()=>Pills.ui());addEventListener("offline",()=>Pills.ui());
 const Tele={ui(){Pills.ui();const e=$("#tele");if(!e||innerWidth<1024)return;const V=Voice,n=Date.now();
- const rows=[["MOTOR IA",(S.used.engine||"—")+(S.used.model?" · "+S.used.model:"")],["VOZ",S.cfg.neural&&S.keys.azure?(n<(V.until||0)?"sistema (contingência)":"Azure Neural"):"sistema"],["MODO",Perf.mode],["FPS",Perf.fps+" · "+NF+" filamentos"+(LOWEND?" · leve":"")],["HARDWARE",(navigator.hardwareConcurrency||"?")+" núcleos · ~"+(navigator.deviceMemory||"?")+" GB"],["MEMÓRIA",S.mem.length+" nós · "+openTasks().length+" pendências"],["WORKERS",Local.ws.length+"/"+Local.max+(window.Worker?"":" (indisp.)")]];
+ const rows=[["MOTOR IA",(S.used.engine||"—")+(S.used.model?" · "+S.used.model:"")],["VOZ",S.cfg.neural&&S.keys.azure?(n<(V.until||0)?"sistema (contingência)":"Azure Neural"):"sistema"],["MODO",Perf.mode],["FPS",Perf.fps+" · "+NF+" filamentos"+(LOWEND?" · leve":"")],["HARDWARE",(navigator.hardwareConcurrency||"?")+" núcleos · ~"+(navigator.deviceMemory||"?")+" GB"],["MEMÓRIA",S.mem.length+" nós · "+openTasks().length+" pendências"],["WORKERS",Local.ws.length+"/"+Local.max+(window.Worker?"":" (indisp.)")],["NÚCLEO",(GHWatch.sha?GHWatch.sha.slice(0,7):"—")+" · "+HotPatch.n+" hot-patch"+(HotPatch.n===1?"":"es")]];
  e.replaceChildren(...rows.map(([k,v])=>{const r=el("div","trow");r.append(el("span","",k),el("b","",v));return r}))}};
 /* Espectro de áudio: saída real (AnalyserNode da voz neural) ou microfone (desktop) */
 const Wave={an:null,st:null,src:null,lv:0,td:null,
@@ -757,10 +784,10 @@ let busy=false,lastNorm="",lastAt=0;
 async function handle(text){
  text=String(text||"").trim();const img=S.img;if(!text&&!img)return;
  const cmd=text.replace(/^\s*(?:(?:ok|ei|eae|e aí|olá|oi|fala)[\s,]+)?jarvis\b[\s,!.:?-]*/i,"").trim();
- if(!img&&cmd&&control(cmd))return;
+ if(!img&&cmd&&!Evo.owns(cmd)&&control(cmd))return;
  const nk=normT(cmd||text)+(img?"#img":""),now=Date.now();if(nk===lastNorm&&now-lastAt<DUPLICATE_WINDOW_MS)return;lastNorm=nk;lastAt=now;if(busy){AM.pending=text;return}
  busy=true;if(img){S.img=null;$("#thumb").hidden=true}const q=cmd||(img?"Descreva esta imagem.":"");say("u",text||q+(img?" [imagem anexada]":""));Perf.mode="EXTERNO";AM.go("PROCESSING");
- try{let out,src=[],tool=null,page=false;
+ try{let out,src=[],tool=null,page=false,kind="";
   if(!cmd&&!img)out=pick(["Pois não, senhor?","Às ordens, senhor.","Estou ouvindo, senhor."]);
   else if(S.follow&&Date.now()<S.follow.until&&!img){const f=S.follow;S.follow=null;
    if(/^(sim|pode|quero|claro|manda|fala|por favor|ok|positivo|com certeza)\b/i.test(cmd))out=f.k==="tasks"?readTasks():null;
@@ -768,12 +795,12 @@ async function handle(text){
   if(out==null){tool=img?null:TOOLS.map(t=>({t,m:t.test(cmd)})).find(x=>x.m);
    try{if(tool){setState("executing","EXECUTANDO · "+tool.t.id.toUpperCase());out=await tool.t.run(tool.m,cmd)}
     if(out!=null&&tool&&LOCALIDS.has(tool.t.id))Perf.mode="LOCAL";
-    if(out==null){const r=await ask(q,img);out=r.text;src=r.sources||[];page=!!r.page;
+    if(out==null){const r=await ask(q,img);out=r.text;src=r.sources||[];page=!!r.page;kind=img?"visao":page?"pagina":r.searched?"pesquisa":"conversa";
      if(img)visionCard(img,out);else if(page)card("Leitura de página",[stripRubric(out).slice(0,700)],src,null,{tag:"LEITURA JARVIS"});
      else if(r.searched&&!src.length&&!r.noSearch)card("Fontes",["A pesquisa foi feita, mas o motor não retornou referências verificáveis para esta resposta."])}}
    catch(e){if(!e.noEngine)throw e;Perf.mode="LOCAL";out=offline(q)}}
-  out=stripRubric(out);S.chat.push({role:"user",content:(text||q)+(img?" [imagem anexada]":"")},{role:"assistant",content:out});say("j",out,src);if(src.length&&!page)card("Fontes consultadas",["Consulta: "+new Date().toLocaleString("pt-BR")],src);Art.scan(out);last=out;await saveAll();speak(out,{cache:!!(tool&&CACHEIDS.has(tool.t.id))})}
- catch(e){S.hold=false;say("err",e.message);speak("Não consegui concluir isso agora, senhor. Os detalhes estão no histórico.");setState("error");setTimeout(()=>S.state==="error"&&setState("idle"),2500)}
+  Evo.track(q,tool&&tool.t.id,kind);out=stripRubric(out);S.chat.push({role:"user",content:(text||q)+(img?" [imagem anexada]":"")},{role:"assistant",content:out});say("j",out,src);if(src.length&&!page)card("Fontes consultadas",["Consulta: "+new Date().toLocaleString("pt-BR")],src);Art.scan(out);last=out;await saveAll();speak(out,{cache:!!(tool&&CACHEIDS.has(tool.t.id))})}
+ catch(e){S.hold=false;Evo.fault(e);say("err",e.message);speak("Não consegui concluir isso agora, senhor. Os detalhes estão no histórico.");setState("error");setTimeout(()=>S.state==="error"&&setState("idle"),2500)}
  finally{busy=false;Perf.ui();AM.idleNow();if(AM.pending){const p=AM.pending;AM.pending=null;handle(p)}}}
 /* Painel de Artifacts ao vivo: HTML gerado roda isolado em iframe sandbox (sem allow-same-origin). */
 const Art={html:"",
@@ -1060,6 +1087,244 @@ $("#mtest").onclick=async()=>{const o=$("#vst");if(AM.want){o.textContent="Desli
   st.getTracks().forEach(t=>t.stop());m.disconnect();c.close();o.textContent=mx>12?"Microfone OK (pico "+mx+"/128).":"O microfone abriu, mas quase sem sinal (pico "+mx+"/128)."}catch(e){o.textContent="Sem acesso ao microfone: "+e.name}};
 $("#cid2").value=localStorage.getItem("jv_cid")||"";
 $("#cid2").onchange=()=>{const v=$("#cid2").value.trim();if(/^[\w.-]+\.apps\.googleusercontent\.com$/.test(v)){localStorage.setItem("jv_cid",v);$("#gst").textContent="Client ID salvo."}else $("#gst").textContent="Client ID inválido."};
+
+/* ===== 14. Sistema de Auto-Evolução: hot-patch, diário de uso, deploy via Claude e detector de versão ===== */
+/*EVO-START*/
+const EVO_REPO="Fabricio0dev/J.A.R.V.I.S",EVO_API="https://api.github.com/repos/"+EVO_REPO+"/commits/main";
+const EVO_SYS="Você é o motor de Auto-Evolução do J.A.R.V.I.S., um assistente de voz que roda inteiro numa única página (index.html), sem servidor. O usuário pediu uma mudança na própria interface. Responda APENAS com um objeto JSON válido, sem markdown e sem texto fora dele, no formato {\"css\":\"...\",\"js\":\"...\",\"description\":\"...\"}.\n"+
+"Regras:\n1. description: uma frase curta em português (até 120 caracteres) dizendo o que mudou.\n"+
+"2. Prefira resolver só com CSS. Use js apenas para criar elementos ou comportamentos. Campo sem uso = \"\".\n"+
+"3. O CSS entra numa <style> depois do CSS original: use seletores específicos (e !important só se necessário). Sem @import e sem url() externas.\n"+
+"4. O JS roda em modo estrito como corpo de função e é reexecutado sempre que o site abre: seja idempotente (se document.querySelector('[data-hotpatch=\"'+HP.id+'\"]') já existir, não crie de novo). Marque cada elemento criado com elemento.dataset.hotpatch=HP.id e registre a remoção de listeners e intervalos com HP.onUndo(função).\n"+
+"5. Proibido no JS: fetch, XMLHttpRequest, WebSocket, eval, Function, constructor, prototype, import(), localStorage, sessionStorage, indexedDB, cookies, crypto, S.keys, location, document.write, getUserMedia, geolocation, acesso por colchetes a window/document/S e escapes \\x ou \\u (escreva os caracteres diretamente). Não mexa em login, chaves nem armazenamento.\n"+
+"6. Deve funcionar em iOS Safari, Android Chrome e desktop: alvos de toque com pelo menos 40px, respeite env(safe-area-inset-*) e não quebre o layout em telas de 360px.\n"+
+"7. Nunca remova funções existentes; ajuste por cima.\n"+
+"Mapa da interface:\n- :root define --c (ciano principal), --c2 (azul), --c3, --t (texto), --m (texto secundário), --b (borda), --p (fundo dos painéis), --ok, --warn, --e (erro), --glow (sombra de brilho) e --cy (altura do núcleo).\n"+
+"- body[data-st=idle|listening|thinking|searching|speaking|executing|error]; body.low em aparelhos fracos; o fundo vem do background do body e da grade em body::before.\n"+
+"- #core: canvas do núcleo de partículas desenhado por JS; para mudar a cor dele use CSS filter (ex.: #core{filter:hue-rotate(90deg) saturate(1.2)}). O array global FIL guarda os filamentos, cada um com c:\"r,g,b\".\n"+
+"- #hud é o cabeçalho: .hl (#menu ☰, #hist 💬, #stopv ⏹), #pills .pill, #st (texto do estado), .beam, #sub, #av.\n"+
+"- #mprot (atalhos no celular); #lp e #rp (painéis laterais .side-hud.panel, só no desktop ≥1024px); .protos button; #wave; #tele; #tlog; #rpCfg.\n"+
+"- #log (histórico, .msg.u e .msg.j); #hero-stage (cartão central .hcard.hero); #card-dock (.hcard.mini); .tag; .bignum; #cap (legenda); #thumb.\n"+
+"- #f é o formulário (#clip 📎, #in campo de texto, #send); #mic é o botão do microfone (.on quando ativo); #side são as configurações (section, h2); #art é o artifact; classes genéricas: button, .panel, .big, .small.\n"+
+"Funções globais que o JS pode usar: handle(texto) envia um comando ao Jarvis como se o usuário tivesse falado; speak(texto); say(\"j\",texto); cap(texto); card(título,[linhas]); $(seletor); el(tag,classe,texto); btn(rótulo,função); Voice.stop(); AM.start(); AM.stop(); Eye.preview(true|false); S.state (somente leitura).";
+const EVO_SUG="Você é o arquiteto-chefe do J.A.R.V.I.S., assistente de voz numa única página index.html, multi-IA e sem servidor. Com base nos dados de uso a seguir, proponha de 3 a 5 melhorias concretas e implementáveis no index.html (interface, voz, fluxos mais usados, desempenho e correção dos erros listados). Responda só com as melhorias, uma por linha, começando com \"- \", até 160 caracteres cada, em português. Sem introdução nem conclusão.";
+const EVO_CMDN={bomdia:"Protocolo Bom Dia",radar:"Radar de notícias",eye:"Olho de Deus",tadd:"Adicionar pendência",tlist:"Listar pendências",tdone:"Concluir pendência",calc:"Cálculo",units:"Conversão de unidades",nums:"Ordenação e estatística",summ:"Resumo de texto",img:"Gerar imagem",mem:"Guardar memória",open:"Abrir site",wx:"Clima",cal:"Agenda Google",hora:"Hora",data:"Data",oi:"Saudação",bem:"Como vai",piada:"Piada",quem:"Quem é você",obg:"Agradecimento",preg:"Preguiça",minha:"Minhas memórias",hotpatch:"Hot-patch de interface",hpundo:"Desfazer hot-patch",hpclear:"Limpar hot-patches",evo:"Evolução do núcleo",conversa:"Conversa livre (IA)",pesquisa:"Pesquisa na web",pagina:"Leitura de página",visao:"Análise de imagem"};
+const Evo={K:"jarvis_evolution_log",MAX:15,fp:"",notes:[],entered:false,reloading:false,safeJs:false,last:"",
+ safe:/(?:^|[?#&])safe\b/i.test(location.search+location.hash),
+ /* Impressão digital do código: 1º <style> do <head> + maior <script> inline. Diz se o index.html publicado mudou. */
+ hash(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(16).padStart(8,"0")+"-"+s.length.toString(36)},
+ fpOf(doc){const st=doc.head&&doc.head.querySelector("style:not([data-hotpatch-css])"),sc=[...doc.querySelectorAll("script:not([src])")].sort((a,b)=>b.textContent.length-a.textContent.length)[0];return this.hash((st?st.textContent:"")+"\u0000"+(sc?sc.textContent:""))},
+ /* ---- Diário silencioso: localStorage["jarvis_evolution_log"], no máximo 15 registros únicos por lista ---- */
+ load(){let L=null;try{L=JSON.parse(localStorage.getItem(this.K)||"null")}catch(e){}if(!L||typeof L!=="object")L={};["cmds","topics","errors","reqs"].forEach(k=>{if(!Array.isArray(L[k]))L[k]=[]});L.v=1;return L},
+ store(L){try{localStorage.setItem(this.K,JSON.stringify(L))}catch(e){}},
+ bump(list,k,extra){k=String(k||"").slice(0,240);if(!k)return;const n=Date.now(),x=list.find(i=>i.k===k);if(x){x.n=(x.n||0)+1;x.t=n;Object.assign(x,extra||{})}else list.push(Object.assign({k,n:1,t:n},extra||{}));list.sort((a,b)=>b.t-a.t);list.splice(this.MAX)},
+ redact(s){return String(s==null?"":s).replace(/\b(?:AIza[\w-]{20,}|gsk_\w{16,}|sk-[\w-]{16,}|tvly-[\w-]{10,}|ey[\w-]{20,}\.[\w-]{10,}\.[\w-]{10,})/g,"[chave removida]").replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g,"[e-mail]").replace(/\b\d{9,}\b/g,"[número]")},
+ topic(q,kind){const STOP=new Set("a o as os um uma uns umas de do da dos das em no na nos nas por para pra pro com sem sobre que qual quais quem como onde quando e ou mas me te se lhe eu voce vc ele ela isso isto esse essa este esta meu minha seu sua jarvis favor pode poderia quero gostaria saber diga fale explique explica sao foi ser ter tem mais menos muito muita hoje agora ja ainda tambem so la aqui ai ne entao porque pq qualquer algum alguma pesquise procure busque".split(" "));
+  const w=normT(this.redact(kind==="pesquisa"?searchQ(q):q)).split(" ").filter(x=>x.length>2&&!STOP.has(x)&&!/^\d+$/.test(x));return w.slice(0,kind==="pesquisa"?6:4).join(" ").slice(0,60)},
+ track(q,id,kind){try{if(!id&&!kind)return;const L=this.load();this.bump(L.cmds,id||kind);if(kind==="pesquisa"||kind==="conversa"||kind==="pagina"||id==="img"){const tp=this.topic(q,kind||"conversa");if(tp)this.bump(L.topics,tp)}this.store(L);this.ui()}catch(e){}},
+ req(text,st){try{const k=this.redact(String(text||"").replace(/\s+/g," ").trim()).slice(0,240);if(!k)return;const L=this.load();this.bump(L.reqs,k,{st});this.store(L)}catch(e){}},
+ err(msg,src,line,col,stack){try{msg=this.redact(String(msg==null?"":msg).replace(/\s+/g," ").trim()).slice(0,220);if(!msg||(/^Script error\.?$/i.test(msg)&&!line)||/AbortError|cancelado|ResizeObserver loop/i.test(msg))return;
+  let f="inline";try{if(src)f=new URL(src,location.href).pathname.split("/").pop()||"index.html"}catch(e){}const at=f+":"+(line||0)+":"+(col||0),L=this.load();
+  this.bump(L.errors,msg+" @ "+at,{m:msg,at,stk:this.redact(String(stack||"").split("\n").slice(0,3).join(" | ")).slice(0,300)});this.store(L)}catch(e){}},
+ /* Falhas do handle(): registra só o que parece bug de código, não falhas de rede, cota ou chave dos provedores. */
+ fault(e){try{const m=String(e&&e.message||e);if(!(e instanceof TypeError||e instanceof ReferenceError||e instanceof RangeError||e instanceof SyntaxError)||/fetch|network|Load failed/i.test(m))return;this.err("[handle] "+m,"",0,0,e.stack)}catch(x){}},
+ /* ---- Reconhecimento dos comandos (texto sem acentos) ---- */
+ HPV:/^(?:(?:por favor|quero que(?: voce)?|preciso que(?: voce)?|voce pode|pode|poderia|consegue|da pra)[\s,]+)?(?:mude|mudar|muda|altere|alterar|troque|trocar|modifique|modificar|deixe|deixar|torne|tornar|aumente|aumentar|diminua|diminuir|reduza|reduzir|melhore|melhorar|ajuste|ajustar|adicione|adicionar|acrescente|acrescentar|coloque|colocar|ponha|inclua|incluir|insira|inserir|crie|criar|remova|remover|tire|tirar|esconda|esconder|oculte|ocultar|centralize|centralizar|arredonde|destaque|realce|redesenhe|reorganize|aplique|personalize|estilize|pinte)\b/,
+ HPX:/^\s*(?:um|uma|o|a|os|as|uns|umas|meu|minha|meus|minhas)?\s*(?:nov[oa]s?\s+)?(?:tarefa|pendencia|lembrete|memoria|anotacao|imagem|arte|ilustrac|desenho|foto|figura|logo|pintura|wallpaper|pagina|app\b|aplicativo|jogo|calculadora|grafico|site|programa|script|codigo|planilha|tabela|e-?mail|mensagem|lista|resumo|historia|poema|artigo|redacao)/,
+ HPUI:/\b(?:cor|cores|fundo|layout|tema|botao|botoes|fonte|fontes|letra|letras|texto|textos|tamanho|interface|tela|painel|paineis|visual|estilo|design|icone|icones|borda|bordas|brilho|animacao|animacoes|nucleo|esfera|orbe|particulas|legenda|cabecalho|menu|campo|cartao|cartoes|card|cards|dock|microfone|hud|barra|atalho|atalhos|modo escuro|modo claro|transparencia|sombra|sombras|espacamento|grade|aparencia|contraste|historico|relogio|widget|secao|aba|janela|cursor|rolagem|neon|titulo|pilulas)\b/,
+ EVO:/(?:atualiz\w*\s+(?:o\s+)?(?:seu|teu)\s+(?:proprio\s+)?codigo|atualiz\w*\s+o\s+codigo\s+(?:oficial|do jarvis|do nucleo|fonte)|sugir\w*\s+(?:algumas\s+)?melhorias(?:\s+(?:com base (?:n[oa]s? )?(?:(?:meu|minha|meus|minhas) )?(?:uso|habitos|historico|dados|comandos|pedidos|experiencia)|baseadas? n[oa]s? (?:meu|minha|meus|minhas)|para (?:voce|si|o jarvis|o sistema|o nucleo|a interface|o seu|a sua|seu|sua)\b|pra (?:voce|o jarvis)\b)|[\s.!?]*$)|prepar\w*\s+(?:uma\s+|a\s+)?(?:nova\s+)?atualizacao|ger\w*\s+(?:uma\s+|a\s+)?(?:nova\s+)?atualizacao\s+(?:do nucleo|oficial|permanente|para o claude)|evolucao do nucleo|\bevolua\b|auto.?evolu|prompt tecnico|pacote de (?:evolucao|deploy))/,
+ CLR:/^(?:por favor[\s,]+)?(?:limpe|limpar|apague|apagar|remova|remover|reverta|reverter|desfaca|desfazer|desative|desativar|zere|zerar|descarte|descartar)\s+(?:todos\s+|todas\s+)?(?:os\s+|as\s+)?(?:meus\s+|minhas\s+)?(?:hot.?patch\w*|patch\w*|ajustes temporarios|mudancas temporarias|alteracoes temporarias|testes visuais)/,
+ UNDO:/^(?:por favor[\s,]+)?(?:desfaca|desfazer|reverta|reverter|anule|anular|cancele)\s+(?:a\s+|o\s+|esse\s+|essa\s+|este\s+|esta\s+)?(?:ultim[ao]\s+)?(?:mudanca|alteracao|hot.?patch|patch|ajuste)(?:\s+visual)?[\s.!?]*$/,
+ isPatchCmd(t){const x=nrm(String(t||"")).trim(),m=this.HPV.exec(x);if(!m)return false;const rest=x.slice(m[0].length);
+  if(this.HPX.test(rest)||(/\bcri(?:e|ar)$/.test(m[0])&&/^\s*(?:um|uma)?\s*(?:novo\s+)?texto/.test(rest)))return false;return this.HPUI.test(rest)},
+ /* Comandos da Auto-Evolução têm prioridade sobre os controles de voz (ex.: “deixe o giro mais rápido”). */
+ owns(t){try{const x=nrm(String(t||"")).trim();return this.CLR.test(x)||this.UNDO.test(x)||this.EVO.test(x)||this.isPatchCmd(t)}catch(e){return false}},
+ /* “Em espera” = nada em andamento: estado IDLE ou escuta passiva sem fala há 20 s, sem áudio, digitação, configurações ou artifact abertos. */
+ atRest(){try{const a=document.activeElement;return!busy&&!AM.spk&&!S.hold&&!document.hidden&&(S.state==="idle"||(S.state==="listening"&&AM.st==="LISTENING"&&Date.now()-lastAt>20000))&&$("#art").hidden&&$("#iris").hidden&&!$("#side").classList.contains("open")&&!$("#in").value.trim()&&!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))}catch(e){return false}},
+ enter(){if(this.entered)return;this.entered=true;try{HotPatch.runAll()}catch(e){this.err("[hot-patch] "+e.message)}setTimeout(()=>this.notes.splice(0).forEach(m=>say("j",m)),400);this.ui()},
+ /* ---- Gerador de atualização permanente (card holográfico) ---- */
+ top(a,n){return a.slice().sort((x,y)=>y.n-x.n||y.t-x.t).slice(0,n)},
+ usage(L,hp){return["Comandos mais usados: "+(this.top(L.cmds,8).map(c=>(EVO_CMDN[c.k]||c.k)+" ("+c.n+"×)").join(", ")||"nenhum registro"),
+  "Tópicos mais pesquisados: "+(this.top(L.topics,8).map(c=>c.k+" ("+c.n+"×)").join(", ")||"nenhum registro"),
+  "Pedidos de mudança do usuário: "+(L.reqs.map(r=>"“"+r.k+"” ["+(r.st||"")+"]").join("; ")||"nenhum"),
+  "Hot-patches ativos: "+(hp.map(p=>p.description).join("; ")||"nenhum"),
+  "Erros capturados: "+(L.errors.map(e=>e.k+" ("+e.n+"×)").join("; ")||"nenhum")].join("\n")},
+ prompt(L,hp,ai){const f=x=>new Date(x).toLocaleString("pt-BR"),P=[],pend=L.reqs.filter(r=>!/^aplicado/.test(r.st||""));let budget=40000;
+  P.push("# J.A.R.V.I.S. · Evolução do núcleo — pacote de deploy","","Repositório: "+EVO_REPO+" · arquivo: index.html (página única, 100% client-side, publicada pelo GitHub Pages a partir do branch main).",
+   "Gerado pelo Sistema de Auto-Evolução em "+f(Date.now())+" · commit em produção: "+(GHWatch.sha?GHWatch.sha.slice(0,7):"desconhecido")+" · impressão digital local: "+this.fp+".","",
+   "## Papel","Atue como Arquiteto Principal de Sistemas Web e Engenheiro Front-End. Atualize o index.html incorporando de forma permanente e limpa as melhorias abaixo, preservando integralmente todas as funcionalidades visuais, vocais e multi-IA existentes: núcleo de partículas, cartões holográficos, voz neural e do sistema, roteador multi-IA com failover, protocolos Bom Dia/Radar/Olho de Deus, memória, pendências, login local e o próprio Sistema de Auto-Evolução (hot-patch, diário, gerador de deploy e detector de versão).","",
+   "## 1. Pedidos do usuário");
+  if(L.reqs.length)this.top(L.reqs,15).sort((a,b)=>a.t-b.t).forEach(r=>P.push("- “"+r.k+"” — "+(r.st||"registrado")+" · "+f(r.t)+(r.n>1?" · pedido "+r.n+"×":"")));else P.push("- Nenhum pedido explícito registrado.");
+  P.push("","## 2. Hot-patches ativos (testados ao vivo pelo usuário — incorporar ao código oficial)");
+  if(hp.length){P.push("Integre cada patch no ponto certo do CSS/JS existente (não como bloco solto), elimine redundâncias e não dependa mais de data-hotpatch nem do objeto HP.");
+   hp.forEach((p,i)=>{P.push("","### Patch "+(i+1)+" — "+p.description,"Pedido original: “"+p.req+"” · aplicado em "+f(p.t)+(p.eng?" · gerado por "+p.eng:""));
+    [["css",p.css],["js",p.js]].forEach(([lang,code])=>{if(!code)return;const c=budget>0?code.slice(0,budget):"";budget-=code.length;P.push("```"+lang,c?c+(c.length<code.length?"\n/* …truncado */":""):"/* omitido por tamanho */","```")})})}
+  else P.push("- Nenhum hot-patch ativo.");
+  P.push("","## 3. Hábitos de uso","Comandos mais frequentes:");
+  this.top(L.cmds,10).forEach(c=>P.push("- "+(EVO_CMDN[c.k]||c.k)+": "+c.n+"×"));if(!L.cmds.length)P.push("- Sem registros ainda.");
+  P.push("Tópicos mais pesquisados:");this.top(L.topics,10).forEach(c=>P.push("- "+c.k+": "+c.n+"×"));if(!L.topics.length)P.push("- Sem registros ainda.");
+  P.push("Considere atalhos, cartões ou protocolos para os fluxos mais usados.","","## 4. Erros capturados (window.onerror, unhandledrejection e falhas de código no handle)");
+  if(L.errors.length)L.errors.forEach(e=>P.push("- "+e.m+" — em "+e.at+" · "+e.n+"× · último em "+f(e.t)+(e.stk?"\n  pilha: "+e.stk:"")));else P.push("- Nenhum erro registrado.");
+  if(ai.length){P.push("","## 5. Melhorias sugeridas pela IA com base no uso");ai.forEach(s=>P.push("- "+s))}
+  P.push("","## Requisitos de entrega","- Edite apenas o index.html e mantenha compatibilidade total com iOS Safari, Android Chrome e desktop.","- Corrija a causa raiz de cada erro da seção 4 e implemente os pedidos pendentes da seção 1 quando fizerem sentido.",
+   "- Não exponha chaves de API nem dados pessoais e não crie dependência de servidor.","- Valide a sintaxe do JavaScript antes de concluir.",
+   "- Publique no branch main (commit direto ou pull request aprovado). O GitHub Pages republica sozinho, e o Detector de Nova Versão do JARVIS percebe o commit, arquiva os hot-patches locais e recarrega a página.");
+  if(pend.length)P.push("","Pedidos ainda sem hot-patch: "+pend.length+".");return P.join("\n")},
+ copy(t){const legacy=()=>{try{const a=el("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px";document.body.append(a);a.focus();a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand("copy");a.remove();return ok}catch(e){return false}};
+  if(!(navigator.clipboard&&window.isSecureContext))return Promise.resolve(legacy());return navigator.clipboard.writeText(t).then(()=>true,()=>legacy())},
+ card(L,hp,ai,P){const g=el("div","evo-grid"),pend=L.reqs.filter(r=>!/^aplicado/.test(r.st||""));
+  [["PEDIDOS",L.reqs.length],["PATCHES",hp.length],["COMANDOS",L.cmds.reduce((a,c)=>a+(c.n||0),0)],["ERROS",L.errors.length]].forEach(([k,v])=>{const d=el("div","evo-stat");d.append(el("b","",String(v)),el("span","",k));g.append(d)});
+  const items=[...hp.map(p=>"Incorporar: "+p.description),...pend.slice(0,3).map(r=>"Implementar: “"+r.k.slice(0,90)+"”"),...(L.errors.length?["Corrigir "+L.errors.length+(L.errors.length>1?" erros capturados":" erro capturado")]:[]),...ai.slice(0,3).map(s=>"Sugestão: "+s)],list=el("div");
+  (items.length?items:["Nenhum hot-patch, pedido pendente ou erro: o pacote leva seus hábitos de uso para guiar a próxima versão."]).slice(0,7).forEach(s=>list.append(el("div","evo-li",s)));
+  if(items.length>7)list.append(el("div","small","+ "+(items.length-7)+" itens no prompt técnico"));
+  const det=el("details");det.append(el("summary","small","Ver prompt técnico ("+P.length.toLocaleString("pt-BR")+" caracteres)"),el("pre","evo-code",P));
+  const act=el("div","evo-act"),cp=btn("Copiar Prompt Técnico",()=>{this.copy(P).then(ok=>{cp.textContent=ok?"✔ Prompt copiado":"Copie em “Ver prompt técnico”";cap(ok?"Prompt técnico copiado. Cole no Claude Code.":"Não consegui copiar sozinho: abra “Ver prompt técnico” e copie manualmente.",!ok);if(!ok)det.open=true;setTimeout(()=>{cp.textContent="Copiar Prompt Técnico"},4000)})});cp.className="big";
+  const op=el("a","evo-link","Abrir Claude + GitHub");op.href="https://claude.ai/code";op.target="_blank";op.rel="noopener noreferrer";
+  op.onclick=()=>{this.copy(P).then(ok=>cap(ok?"Prompt copiado: cole no Claude Code com o repositório "+EVO_REPO+" selecionado.":"Abrindo o Claude Code. Copie o prompt pelo botão ao lado.",!ok))};act.append(cp,op);
+  const c=card("Atualização do núcleo pronta",[],[],[g,list,det],{tag:"EVOLUÇÃO DO NÚCLEO · PRONTO PARA DEPLOY",cls:"evo",pin:true});c.append(act);return c},
+ async upgrade(t,m){setState("thinking","EVOLUÇÃO DO NÚCLEO · COMPILANDO");
+  const rest=(m?String(t).slice(m.index+m[0].length):"").replace(/^[\s,:;.!?-]*(?:(?:para|pro|pra) o claude\b)?[\s,:;.!?-]*/i,"").replace(/^(?:com base n[oa] meu uso\b)?[\s,:;.!?-]*/i,"").replace(/^(?:e|incluindo|com|contendo|adicionando|que|tamb[eé]m)\b[\s,:;-]*/i,"").trim();
+  if(rest.length>=12)this.req(rest,"pedido para a atualização oficial");
+  const L=this.load(),hp=HotPatch.list();let ai=[];
+  if(connected().length){try{setState("thinking","EVOLUÇÃO · ANALISANDO HÁBITOS");const r=await withTO(Router.go("chat",E=>E.chat([{role:"user",content:this.usage(L,hp)}],EVO_SUG,"fast")),35000);
+    ai=String(r.text||"").split("\n").map(s=>stripRubric(s).replace(/^\s*(?:[-*•]|\d+[.)])\s*/,"").replace(/\*\*/g,"").trim()).filter(s=>s.length>10).slice(0,5).map(s=>this.redact(s).slice(0,220))}
+   catch(e){tlog("[EVO] Sugestões da IA indisponíveis agora: "+Diag(e).slice(0,140))}}
+  const P=this.prompt(L,hp,ai);this.last=P;this.card(L,hp,ai,P);syslog("Pacote de evolução do núcleo compilado");
+  const pend=L.reqs.filter(r=>!/^aplicado/.test(r.st||"")).length,pl=(n,s,p)=>n+" "+(n===1?s:p),parts=[pl(hp.length,"hot-patch","hot-patches"),pl(pend,"pedido pendente","pedidos pendentes"),pl(L.errors.length,"erro registrado","erros registrados")];
+  if(ai.length)parts.push(pl(ai.length,"sugestão baseada no seu uso","sugestões baseadas no seu uso"));
+  return"Evolução do núcleo compilada, senhor: "+parts.slice(0,-1).join(", ")+" e "+parts[parts.length-1]+". O prompt técnico está no painel: copie e cole no Claude Code."},
+ /* ---- Aplicação de uma nova versão publicada ---- */
+ async applyUpdate(p){if(this.reloading)return;const tag=String(p.fp||p.sha||"?");let g={};try{g=JSON.parse(sessionStorage.getItem("jarvis_evo_rl")||"{}")||{}}catch(e){}
+  if(g.tag===tag){if(g.n>=2){GHWatch.adopt(p);tlog("[EVO] A recarga para esta versão já foi tentada duas vezes nesta aba; mantendo a sessão atual.");return}if(Date.now()-g.t<6e4)return}
+  try{sessionStorage.setItem("jarvis_evo_rl",JSON.stringify({tag,n:g.tag===tag?(g.n||0)+1:1,t:Date.now()}))}catch(e){}
+  this.reloading=true;HotPatch.retire("deploy");
+  const msg="Nova atualização publicada no núcleo, senhor. Reiniciando sistemas para aplicar.";
+  try{syslog("Nova versão do núcleo publicada"+(p.sha?" ("+p.sha.slice(0,7)+")":""));say("j",msg);setState("executing","ATUALIZANDO NÚCLEO");if(S.user)await withTO(speak(msg),9000)}catch(e){}
+  await this.flush();location.reload()},
+ /* Garante que o registro “Meu sistema” chegue ao IndexedDB antes de recarregar. */
+ async flush(){try{if(S.db)await withTO(dbSet("syslog",S.syslog),1500)}catch(e){}},
+ ui(){try{const l=$("#hplist"),a=HotPatch.list();
+  l.replaceChildren(...(a.length?a.map(p=>{const r=el("div","mem"),x=btn("✕",()=>HotPatch.drop(p.id,{ask:true}));x.setAttribute("aria-label","Remover este hot-patch");r.append(el("span","",p.description+" · "+new Date(p.t).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+(p.js?" · JS":"")),x);return r}):[el("div","small","Nenhum hot-patch ativo neste navegador.")]));
+  const b=HotPatch.backup(),rb=$("#hpRestore"),nb=b&&Array.isArray(b.list)?b.list.length:0;rb.hidden=!nb;if(nb)rb.textContent="Restaurar "+nb+(nb>1?" patches arquivados":" patch arquivado");$("#hpClear").disabled=!a.length;
+  const L=this.load(),G=GHWatch,hm=x=>new Date(x).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  $("#evoStat").textContent=["Núcleo publicado: "+(G.sha?G.sha.slice(0,7):"—")+(G.last?" (verificado às "+hm(G.last)+")":""),G.pend?"nova versão detectada: recarrego assim que o Jarvis estiver em espera":G.wait?"novo commit "+G.wait.sha.slice(0,7)+": aguardando o GitHub Pages publicar":G.note?"detector: "+G.note:"detector ativo (a cada 60 s, só em espera)",
+   "Diário: "+L.cmds.reduce((s,c)=>s+(c.n||0),0)+" comandos · "+L.topics.length+" tópicos · "+L.errors.length+" erros"+(this.safe||this.safeJs?" · MODO SEGURO":"")].join(" · ")}catch(e){}}};
+/* Hot-patches: localStorage["jarvis_hotpatches"] = [{id,t,req,css,js,description,fp,eng}] */
+const HotPatch={K:"jarvis_hotpatches",B:"jarvis_hotpatches_backup",n:0,undo:{},ran:new Set(),
+ CSS_DENY:[[/@import|expression\s*\(|behavior\s*:|-moz-binding|javascript:/i,"recurso de CSS proibido"],[/url\s*\(\s*(?!["']?\s*(?:data:|#))/i,"url externa no CSS"]],
+ JS_DENY:[[/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|importScripts|Worker|SharedWorker)\b/,"acesso à rede"],
+  [/\b(?:eval|Function|constructor|__proto__|prototype)\b|\bimport\s*\(|set(?:Timeout|Interval)\s*\(\s*["'`]/,"execução dinâmica de código"],
+  [/\b(?:localStorage|sessionStorage|indexedDB|caches|serviceWorker|cookie|openDb|dbSet|dbGet|saveAll)\b/,"acesso ao armazenamento"],
+  [/\bS\s*(?:\.\s*(?:keys|pwKey|tok|db)\b|\[)|\b(?:HotPatch|Evo|GHWatch|Store|Auth|Cache|kdf|crypto)\b/,"acesso a dados sensíveis"],
+  [/\b(?:window|globalThis|self|top|parent|frames|document)\s*\[|\batob\b|fromCharCode|\\x[0-9a-f]{2}|\\u[0-9a-f{]/i,"código ofuscado"],
+  [/\blocation\s*(?:\.\s*(?:href|assign|replace|reload)\b|=)|document\s*\.\s*write|(?:body|documentElement)\s*\.\s*(?:innerHTML|outerHTML|textContent|replaceChildren)\b/,"navegação ou substituição da página"],
+  [/\b(?:getUserMedia|geolocation|PublicKeyCredential)\b/,"permissões do aparelho"]],
+ list(){try{const a=JSON.parse(localStorage.getItem(this.K)||"[]");return Array.isArray(a)?a.filter(p=>p&&typeof p.id==="string"&&/^[\w-]{4,40}$/.test(p.id)):[]}catch(e){return[]}},
+ save(a){try{if(a.length)localStorage.setItem(this.K,JSON.stringify(a));else localStorage.removeItem(this.K);this.n=a.length;return true}catch(e){tlog("[EVO] Não consegui salvar os hot-patches (armazenamento cheio ou bloqueado).");return false}},
+ backup(){try{return JSON.parse(localStorage.getItem(this.B)||"null")}catch(e){return null}},
+ /* Arquiva patches (todos ou os que passam no filtro), guardando uma cópia restaurável. */
+ retire(why,only){const a=this.list(),out=only?a.filter(only):a;if(!out.length)return 0;try{localStorage.setItem(this.B,JSON.stringify({t:Date.now(),why,fp:Evo.fp,list:out}))}catch(e){}this.save(a.filter(p=>!out.includes(p)));return out.length},
+ restore(){const b=this.backup();if(!b||!Array.isArray(b.list)||!b.list.length)return 0;const a=this.list(),ids=new Set(a.map(p=>p.id)),add=b.list.filter(p=>p&&/^[\w-]{4,40}$/.test(p.id||"")&&!ids.has(p.id)&&!this.check(p)).map(p=>Object.assign({},p,{fp:Evo.fp}));
+  this.save(a.concat(add).slice(-20));try{localStorage.removeItem(this.B)}catch(e){}add.forEach(p=>{this.applyCss(p);if(Evo.entered)this.runJs(p)});syslog("Hot-patches restaurados ("+add.length+")");Evo.ui();return add.length},
+ check(p){if(!p||typeof p!=="object")return"formato inválido";const css=String(p.css||""),js=String(p.js||"");if(css.length>12000||js.length>12000)return"patch grande demais";
+  for(const [re,why] of this.CSS_DENY)if(re.test(css))return why;for(const [re,why] of this.JS_DENY)if(re.test(js))return why;
+  if(js){try{new Function("HP",'"use strict";\n'+js)}catch(e){return"JavaScript inválido ("+String(e.message).slice(0,60)+")"}}return""},
+ /* A <style> usa data-hotpatch-css: assim [data-hotpatch=id] encontra só os elementos criados pelo JS do patch (checagem de idempotência). */
+ applyCss(p){if(!p.css||Evo.safe)return;let s=document.getElementById("hp-"+p.id);if(!s){s=document.createElement("style");s.id="hp-"+p.id;s.dataset.hotpatchCss=p.id;document.head.append(s)}s.textContent=p.css},
+ runJs(p){if(!p.js||Evo.safe)return true;const api=Object.freeze({id:p.id,onUndo:f=>{if(typeof f==="function")(this.undo[p.id]=this.undo[p.id]||[]).push(f)}});this.ran.add(p.id);
+  try{new Function("HP",'"use strict";\n'+p.js)(api);return true}catch(e){Evo.err("[hot-patch] "+(e&&e.message||e)+" · "+p.description,"",0,0,e&&e.stack);tlog("[EVO] O hot-patch “"+p.description+"” falhou: "+(e&&e.message||e));return false}},
+ unapply(p){(this.undo[p.id]||[]).forEach(f=>{try{f()}catch(e){}});delete this.undo[p.id];document.querySelectorAll('[data-hotpatch="'+p.id+'"]').forEach(n=>n.remove());const s=document.getElementById("hp-"+p.id);if(s)s.remove()},
+ /* JS sem rotina de desfazer só é revertido por completo recarregando a página. */
+ sticky(p){return!!p.js&&this.ran.has(p.id)&&!(this.undo[p.id]&&this.undo[p.id].length)},
+ bootCss(){const a=this.list();a.forEach(p=>{if(!this.check(p))this.applyCss(p)});this.n=a.length},
+ /* Reaplicação do JS após o login, com proteção: duas aberturas seguidas que não sobrevivem 12 s ligam o modo seguro. */
+ runAll(){const a=this.list().filter(p=>p.js&&!this.check(p));if(!a.length||Evo.safe)return;let g=0;try{g=+localStorage.getItem("jarvis_hp_guard")||0}catch(e){}
+  if(g>=2){try{localStorage.setItem("jarvis_hp_guard","0")}catch(e){}Evo.safeJs=true;Evo.notes.push("Modo seguro: a página reiniciou duas vezes logo depois de rodar os hot-patches, então o JavaScript deles ficou desligado nesta sessão. Se algo estiver quebrado, diga “limpe os hot-patches”.");return}
+  try{localStorage.setItem("jarvis_hp_guard",String(g+1))}catch(e){}setTimeout(()=>{try{localStorage.setItem("jarvis_hp_guard","0")}catch(e){}},12000);a.forEach(p=>this.runJs(p))},
+ parse(t){t=String(t||"").trim();const fix=s=>{let o="",q=false,e=false;for(const ch of s){if(q){if(e){e=false;o+=ch}else if(ch==="\\"){e=true;o+=ch}else if(ch==='"'){q=false;o+=ch}else if(ch==="\n")o+="\\n";else if(ch==="\t")o+="\\t";else if(ch!=="\r")o+=ch}else{if(ch==='"')q=true;o+=ch}}return o};
+  const fence=/```(?:json)?\s*([\s\S]*?)```/i.exec(t);
+  for(const c of [fence&&fence[1],t]){if(!c)continue;const a=c.indexOf("{"),b=c.lastIndexOf("}");if(a<0||b<=a)continue;const s=c.slice(a,b+1);for(const v of [s,fix(s)]){try{const o=JSON.parse(v);if(o&&typeof o==="object"&&("css" in o||"js" in o))return o}catch(e){}}}
+  const css=/```css\s*([\s\S]*?)```/i.exec(t),js=/```(?:js|javascript)\s*([\s\S]*?)```/i.exec(t);return css||js?{css:css?css[1]:"",js:js?js[1]:"",description:""}:null},
+ async request(t){if(Evo.safe)return"O modo seguro (#safe) está ativo, senhor: os hot-patches ficam desligados nesta abertura. Recarregue sem o #safe para criar novos.";
+  if(!connected().length){Evo.req(t,"aguardando motor de IA");return"Para gerar um hot-patch preciso de um motor de IA conectado em ☰, senhor. Registrei o pedido para a próxima atualização oficial."}
+  setState("thinking","AUTO-EVOLUÇÃO · GERANDO PATCH");const act=this.list();
+  const msgs=[{role:"user",content:"Pedido do usuário: “"+t+"”\nTela atual: "+innerWidth+"×"+innerHeight+" px · "+(Plat.ios?"iOS Safari":Plat.and?"Android":"desktop")+"\nHot-patches já ativos (não repita; ajuste por cima se preciso):\n"+(act.map(p=>"- "+p.description).join("\n")||"(nenhum)")}];
+  let r;try{r=await Router.go("chat",E=>E.chat(msgs,EVO_SYS,"strong"))}catch(e){Evo.req(t,"falha da IA");return"Nenhum motor de IA conseguiu gerar o patch agora, senhor. Registrei o pedido para tentar de novo ou levar à atualização oficial."}
+  const o=this.parse(r.text);if(!o||!(String(o.css||"").trim()||String(o.js||"").trim())){Evo.req(t,"resposta inválida da IA");return"A IA não devolveu um patch utilizável, senhor. Registrei o pedido para a próxima atualização oficial."}
+  const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t:Date.now(),req:Evo.redact(t).slice(0,300),css:String(o.css||"").trim(),js:String(o.js||"").trim(),description:stripRubric(String(o.description||"")).replace(/\s+/g," ").trim().slice(0,160)||"Ajuste de interface",fp:Evo.fp,eng:S.used.engine||""};
+  const bad=this.check(p);if(bad){Evo.req(t,"patch recusado ("+bad+")");tlog("[EVO] Patch recusado: "+bad);return"Por segurança, recusei o patch gerado ("+bad+"), senhor. O pedido ficou registrado para a atualização oficial."}
+  setState("executing","APLICANDO HOT-PATCH");this.applyCss(p);
+  if(!this.runJs(p)){this.unapply(p);Evo.req(t,"patch falhou ao executar");return"O patch falhou ao executar e foi revertido, senhor. Registrei o pedido para a atualização oficial."}
+  const a=this.list();a.push(p);const saved=this.save(a.slice(-20));Evo.req(t,"aplicado como hot-patch");syslog("Hot-patch aplicado: "+p.description);this.card(p);Evo.ui();Tele.ui();
+  return"Hot-patch aplicado, senhor: "+p.description.replace(/[.!\s]+$/,"")+"."+(saved?" Fica ativo neste navegador até a próxima atualização oficial.":" Não consegui salvá-lo, então vale só até recarregar a página.")},
+ card(p){const det=el("details");det.append(el("summary","small","Ver código do patch"),el("pre","evo-code",[p.css&&"/* CSS */\n"+p.css,p.js&&"// JS\n"+p.js].filter(Boolean).join("\n\n")));
+  const u=btn("Desfazer este patch",()=>{if(this.drop(p.id)){u.disabled=true;u.textContent="Patch desfeito"}});
+  return card(p.description,["Pedido: “"+p.req+"”","CSS "+p.css.length+" · JS "+p.js.length+" caracteres"+(p.eng?" · motor "+p.eng:"")],[],[det,u],{tag:"AUTO-EVOLUÇÃO · HOT-PATCH"})},
+ drop(id,o){o=o||{};const a=this.list(),p=a.find(x=>x.id===id);if(!p)return null;const need=this.sticky(p);
+  if(o.ask&&!confirm("Remover o hot-patch “"+p.description+"”?"+(need?" A página será recarregada para desfazer o JavaScript dele.":"")))return null;
+  this.unapply(p);this.save(a.filter(x=>x!==p));syslog("Hot-patch removido: "+p.description);Evo.ui();Tele.ui();
+  if(need&&!o.quiet){cap("Patch removido. Recarregando para reverter o JavaScript…");setTimeout(()=>location.reload(),900)}return{p,need}},
+ async reloadAfter(msg){say("j",msg);setState("executing","REINICIANDO INTERFACE");try{await withTO(speak(msg),8000)}catch(e){}await Evo.flush();location.reload();return new Promise(()=>{})},
+ async undoLast(){const a=this.list();if(!a.length)return"Não há hot-patches ativos para desfazer, senhor.";const r=this.drop(a[a.length-1].id,{quiet:true}),msg="Desfiz o último hot-patch, senhor: "+r.p.description.replace(/[.!\s]+$/,"")+".";
+  return r.need?this.reloadAfter(msg+" Reiniciando a interface para reverter tudo."):msg},
+ async clearAll(src){const a=this.list(),voz=src==="voz";if(!a.length){Evo.ui();if(!voz)cap("Não há hot-patches temporários ativos.");return"Não há hot-patches temporários ativos, senhor."}
+  if(!voz&&!confirm("Remover "+(a.length===1?"o hot-patch temporário":"os "+a.length+" hot-patches temporários")+" deste navegador? Você poderá restaurá-los depois em “Restaurar patches arquivados”."))return null;
+  const need=a.some(p=>this.sticky(p));try{localStorage.setItem(this.B,JSON.stringify({t:Date.now(),why:"manual",fp:Evo.fp,list:a}))}catch(e){}
+  a.forEach(p=>this.unapply(p));this.save([]);syslog("Hot-patches temporários removidos ("+a.length+")");Evo.ui();Tele.ui();
+  const msg="Removi "+(a.length===1?"o hot-patch temporário":"os "+a.length+" hot-patches temporários")+", senhor.";
+  if(need)return this.reloadAfter(msg+" Reiniciando a interface para reverter tudo.");if(!voz){cap(msg);speak(msg)}return msg}};
+/* Detector de nova versão: consulta o último commit do main a cada 60 s, só com o Jarvis em espera. */
+const GHWatch={C:"jarvis_evo_gh",base:null,sha:null,next:0,last:0,fails:0,busy:false,pend:null,wait:null,note:"",
+ rd(){try{return JSON.parse(localStorage.getItem(this.C)||"null")||{}}catch(e){return{}}},
+ wr(o){try{localStorage.setItem(this.C,JSON.stringify(o))}catch(e){}},
+ /* API pública sem token (60 consultas/h por IP): resposta só com o SHA, compartilhada entre abas, respeitando os cabeçalhos de limite. */
+ async remote(){const n=Date.now(),c=this.rd();
+  if(c.until&&n<c.until)throw new Error("limite da API do GitHub atingido; volto a consultar às "+new Date(c.until).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}));
+  if(c.sha&&n-(c.t||0)<55000)return c.sha;
+  const r=await withTO(fetch(EVO_API,{headers:{Accept:"application/vnd.github.sha"}}),15000),rem=r.headers.get("x-ratelimit-remaining"),rst=(+r.headers.get("x-ratelimit-reset")||0)*1000;
+  if(!r.ok){if(r.status===403||r.status===429)this.wr(Object.assign({},c,{until:rst>n?rst:n+9e5}));throw new Error("o GitHub respondeu HTTP "+r.status)}
+  let s=(await r.text()).trim();if(s[0]==="{"){try{s=JSON.parse(s).sha||""}catch(e){s=""}}
+  if(!/^[0-9a-f]{40}$/i.test(s))throw new Error("resposta inesperada da API do GitHub");
+  this.wr({t:n,sha:s,rem:rem===null?null:+rem,until:rem!==null&&+rem<=2&&rst>n?rst:0});return s},
+ /* Impressão digital do index.html que o GitHub Pages serve agora (revalida o cache HTTP). "" = impossível verificar (ex.: file://). */
+ async page(){if(!/^https?:$/.test(location.protocol))return"";const r=await withTO(fetch(location.href.split("#")[0],{cache:"no-cache",credentials:"same-origin"}),20000);
+  if(!r.ok)throw new Error("HTTP "+r.status+" ao conferir a página publicada");return Evo.fpOf(new DOMParser().parseFromString(await r.text(),"text/html"))},
+ adopt(p){if(p&&p.sha)this.base=p.sha;this.pend=null;this.wait=null},
+ async boot(){try{this.base=this.sha=await this.remote();this.last=Date.now()}catch(e){this.note=String(e.message||e).slice(0,120)}
+  /* Cache antigo do navegador: se o Pages já publica outra versão, recarrega (quando em espera). */
+  try{const f=await this.page();if(f&&f!==Evo.fp){this.pend={fp:f,sha:this.base};tlog("[EVO] O GitHub Pages já publica uma versão mais nova do que a aberta.")}}catch(e){}
+  this.next=Date.now()+60000;setInterval(()=>this.tick(),15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(()=>this.tick(),1500)});Evo.ui();if(this.pend)this.tick()},
+ async tick(){if(this.busy||Evo.reloading)return;if(this.pend){if(Evo.atRest())Evo.applyUpdate(this.pend);return}
+  if(Date.now()<this.next||!navigator.onLine||!Evo.atRest())return;this.busy=true;this.next=Date.now()+60000;
+  try{const s=await this.remote(),c=this.rd();this.sha=s;this.last=Date.now();this.fails=0;this.note="";if(c.rem!=null&&c.rem<20)this.next=Date.now()+18e4;
+   if(!this.base)this.base=s;
+   else if(s!==this.base){if(!this.wait||this.wait.sha!==s)this.wait={sha:s,t:Date.now()};
+    /* O Pages leva de segundos a minutos para publicar: só recarrega quando a página servida já mudou. */
+    const f=await this.page();
+    if(!f||f!==Evo.fp){this.pend={sha:s,fp:f||null};this.wait=null;tlog("[EVO] Novo commit "+s.slice(0,7)+" publicado no main.");if(Evo.atRest())Evo.applyUpdate(this.pend)}
+    else if(Date.now()-this.wait.t>9e5){tlog("[EVO] O commit "+s.slice(0,7)+" não alterou o index.html publicado; nada a recarregar.");this.adopt({sha:s})}}}
+  catch(e){this.fails++;this.note=String(e.message||e).slice(0,120);this.next=Date.now()+Math.min(9e5,6e4*2**Math.min(this.fails,4))}
+  finally{this.busy=false;Evo.ui()}}};
+/* Inicialização (nunca impede o boot do Jarvis) */
+try{Evo.fp=Evo.fpOf(document);
+ const pv=window.onerror;window.onerror=function(msg,src,line,col,err){Evo.err(msg,src,line,col,err&&err.stack);return typeof pv==="function"?pv.apply(this,arguments):false};
+ addEventListener("unhandledrejection",e=>{const r=e.reason;Evo.err("Promise rejeitada: "+(r&&r.message||r),"",0,0,r&&r.stack)});
+ /* Se a recarga de deploy trouxe a mesma versão (cache), devolve os patches; patches feitos para outra versão do código são arquivados. */
+ const bk=HotPatch.backup();if(!HotPatch.list().length&&bk&&bk.why==="deploy"&&bk.fp===Evo.fp&&Date.now()-bk.t<18e5&&Array.isArray(bk.list)&&bk.list.length){HotPatch.save(bk.list);try{localStorage.removeItem(HotPatch.B)}catch(e){}}
+ const old=HotPatch.retire("versao",p=>p.fp&&p.fp!==Evo.fp);
+ if(old)Evo.notes.push((old===1?"Um hot-patch criado":old+" hot-patches criados")+" para a versão anterior do núcleo "+(old===1?"foi arquivado":"foram arquivados")+": a nova versão oficial já está no ar. Se algo faltou, restaure em ☰ › Auto-Evolução.");
+ if(Evo.safe)Evo.notes.push("Modo seguro (#safe): hot-patches desligados nesta abertura. Remova os problemáticos em ☰ › Auto-Evolução.");
+ HotPatch.bootCss();
+ TOOLS.unshift({id:"hpclear",test:t=>Evo.CLR.exec(nrm(t).trim()),run:async()=>HotPatch.clearAll("voz")},
+  {id:"hpundo",test:t=>Evo.UNDO.exec(nrm(t).trim()),run:async()=>HotPatch.undoLast()},
+  {id:"evo",test:t=>Evo.EVO.exec(nrm(t).trim()),run:async(m,t)=>Evo.upgrade(t,m)},
+  {id:"hotpatch",test:t=>Evo.isPatchCmd(t)?{t}:null,run:async(m,t)=>HotPatch.request(t)});
+ $("#hpClear").onclick=()=>HotPatch.clearAll("botao");
+ $("#hpRestore").onclick=()=>{const n=HotPatch.restore();cap(n?(n===1?"Hot-patch restaurado.":n+" hot-patches restaurados."):"Nada para restaurar.");Tele.ui()};
+ $("#evoGen").onclick=()=>{$("#side").classList.remove("open");handle("prepare uma atualização para o Claude")};
+ addEventListener("hashchange",()=>{if(/^#safe\b/i.test(location.hash)&&!Evo.safe)location.reload()});
+ GHWatch.boot()}catch(e){try{Evo.err("[auto-evolução] "+e.message,"",0,0,e.stack)}catch(x){}}
+/*EVO-END*/
 boot();
 addEventListener("unhandledrejection",e=>{say("err","Erro inesperado: "+(e.reason&&e.reason.message||e.reason))});
 </script>
