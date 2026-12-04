@@ -744,9 +744,9 @@ async function ask(text,img,sig){
   if(S.keys.tavily&&Router.okId("tavily")){try{AM.go("SEARCHING","PESQUISANDO FONTES");const src=await Tav.search(q);
     if(src.length){AM.go("PROCESSING","COMPARANDO FONTES");const r=await chat(msgs,sys+webCtx(srcCtx(src)));S.lastSearch=Date.now();S.lastSearchQ=q;return{text:r.text,sources:src,searched:true}}}
    catch(e){if(e.noEngine||e.canceled)throw e;Router.cool("tavily",e)}}
-  /* Fontes abertas, sem chave: Google Notícias (rss2json), Wikipédia, DuckDuckGo e AwesomeAPI, conforme o tipo da pergunta. */
+  /* Fontes abertas, sem chave: Google Notícias (rss2json), Wikipédia, DuckDuckGo (direto ou pelo leitor público), Wikidata, AwesomeAPI e IBOVESPA (HG Brasil / Yahoo Finance), conforme o tipo da pergunta. */
   try{AM.go("SEARCHING","CONSULTANDO FONTES ABERTAS");const w=await KeylessWebEngine.search(q);
-   if(w.src.length||w.fx){AM.go("PROCESSING","COMPARANDO FONTES");S.lastSearch=Date.now();S.lastSearchQ=q;const r=await chat(msgs,sys+webCtx((w.fx?KeylessWebEngine.fxText(w.fx)+"\n":"")+srcCtx(w.src)));return{text:r.text,sources:w.src,searched:true}}}
+   if(w.src.length||w.fx||w.ib){AM.go("PROCESSING","COMPARANDO FONTES");S.lastSearch=Date.now();S.lastSearchQ=q;const K=KeylessWebEngine,r=await chat(msgs,sys+webCtx((w.fx?K.fxText(w.fx)+"\n":"")+(!w.ib&&K.ibq(q)?"IBOVESPA: as fontes abertas de cotação não responderam agora; cite o índice só se aparecer nas notícias abaixo, com veículo e horário.\n":"")+srcCtx(w.src)));return{text:r.text,sources:w.src,searched:true}}}
   catch(e){if(e.noEngine||e.canceled||(sig&&sig.aborted))throw e;tlog("[WEB] "+Diag(e).slice(0,120))}
   if(S.keys.groq&&Router.okId("groq")){try{AM.go("SEARCHING","PESQUISANDO NA WEB");const r=await Groq.search(msgs,sys+" Pesquise na web antes de responder, cite veículo e data quando houver e diga se não conseguiu verificar.");S.lastSearch=Date.now();S.used.engine="Groq";S.used.model=r.model;S.used.n=(S.used.n||0)+1;Gov.ui();return{text:r.text,sources:r.sources,searched:true}}catch(e){Router.cool("groq",e)}}
   if(S.cfg.gw&&Router.okId("gw")){try{AM.go("SEARCHING","PESQUISANDO · GATEWAY");const j=await GW.call({task:"search",system:sys,messages:msgs});if(j&&j.text){S.lastSearch=Date.now();S.used.engine="Gateway";S.used.model="";S.used.n=(S.used.n||0)+1;return{text:j.text,sources:Src.norm((j.sources||[]).map(x=>({...x,type:"resultado"})),"gateway",q),searched:true}}}catch(e){Router.cool("gw",e)}}
@@ -758,12 +758,21 @@ async function ask(text,img,sig){
 const abortable=(p,sig)=>sig?Promise.race([p,new Promise((_,no)=>{if(sig.aborted)no(abortErr());else sig.addEventListener("abort",()=>no(abortErr()),{once:true})})]):p;
 const nap=(ms,sig)=>new Promise((ok,no)=>{if(sig&&sig.aborted)return no(abortErr());const f=()=>{clearTimeout(t);no(abortErr())},t=setTimeout(()=>{if(sig)sig.removeEventListener("abort",f);ok()},ms);if(sig)sig.addEventListener("abort",f,{once:true})});
 /* Google Notícias via rss2json (pt-BR, cache curto), Wikipédia (referência; nunca para notícias ou finanças), DuckDuckGo como complemento e AwesomeAPI para cotações. Sem data válida, a fonte fica sem data. */
-var KeylessWebEngine={c:{},off:{},
+var KeylessWebEngine={c:{},off:{},path:{},
  async get(u,o){o=o||{};const now=Date.now(),h=this.c[u];if(h&&now-h.t<(o.ttl||3e5))return h.v;const host=new URL(u).hostname,sig=Ops.signal,ctl=new AbortController(),kill=()=>ctl.abort(),to=setTimeout(kill,o.to||12000);if(sig)sig.addEventListener("abort",kill,{once:true});
   try{const r=await fetch(u,{signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",headers:{Accept:"application/json"}});if(!r.ok)throw mkErr(r,null,"HTTP "+r.status+": "+host);
-   const v=await r.json();this.c[u]={t:now,v};const ks=Object.keys(this.c);if(ks.length>40)delete this.c[ks[0]];return v}
-  catch(e){if(sig&&sig.aborted)throw abortErr();if(e.name==="AbortError")throw Object.assign(new Error("Tempo esgotado ("+host+")."),{name:"AbortError"});if(e instanceof TypeError)throw new Error("Falha de rede ou bloqueio CORS ("+host+").");throw e}
+   const v=o.text?await r.text():await r.json();this.c[u]={t:now,v};const ks=Object.keys(this.c);if(ks.length>40)delete this.c[ks[0]];return v}
+  catch(e){if(sig&&sig.aborted)throw abortErr();if(e.name==="AbortError")throw Object.assign(new Error("Tempo esgotado ("+host+")."),{name:"AbortError"});if(e instanceof TypeError)throw Object.assign(new Error("Falha de rede ou bloqueio CORS ("+host+")."),{net:true});throw e}
   finally{clearTimeout(to);if(sig)sig.removeEventListener("abort",kill)}},
+ /* JSON de uma fonte aberta lido pelo leitor público (Jina Reader), para quando o navegador bloqueia o acesso direto por CORS. Só cabeçalho simples (Accept), sem pré-verificação;
+    o resultado segue tratado como dado não confiável. Aceita o envelope JSON do leitor, o formato em texto e o JSON escapado como Markdown. */
+ async relay(u,o){const t=String(await this.get("https://r.jina.ai/"+u,Object.assign({},o,{text:1}))||"");let c=t;
+  try{const j=JSON.parse(t);if(j&&j.data&&typeof j.data==="object")c=String(j.data.content||j.data.text||"")}catch(e){c=t.split(/^Markdown Content:\s*$/m)[1]||t}
+  c=c.replace(/```(?:json)?/g,"");const a=c.indexOf("{"),b=c.lastIndexOf("}");if(a<0||b<=a)throw new Error("o leitor público não trouxe dados JSON");const x=c.slice(a,b+1);
+  try{return JSON.parse(x)}catch(e){try{return JSON.parse(x.replace(/\\([\\`*_{}\[\]()#+\-.!>~|])/g,"$1"))}catch(e2){throw new Error("o leitor público trouxe JSON ilegível")}}},
+ /* Fonte direta primeiro; se o navegador bloquear (CORS/rede), tenta pelo leitor público e lembra nesta sessão o caminho que funcionou. */
+ async via(n,u,o){const p=this.path[n];if(p!=="relay"){try{const v=await this.get(u,o);this.path[n]="direct";return v}catch(e){if(e.canceled||!e.net||p==="direct")throw e}}
+  const v=await this.relay(u,Object.assign({},o,{to:((o&&o.to)||9000)+6000}));if(this.path[n]!=="relay"){this.path[n]="relay";tlog("[WEB] "+n+": acesso direto bloqueado pelo navegador; consultando pelo leitor público (Jina Reader).")}return v},
  kind(q){const x=String(q).toLowerCase();
   if(/(cota[cç][aã]o|c[aâ]mbio|d[oó]lar|\beuro\b|bitcoin|\bbtc\b)/.test(x)&&!/(not[ií]cia|manchete)/.test(x))return"fx";
   if(/(not[ií]cia|manchete|aconteceu|hoje|agora|ontem|[uú]ltim[oa]s?|recente|semana|placar|resultado|campeonato|elei[cç]|lan[cç]amento|novidade|atualmente|\batua(?:l|is)\b|ibovespa|\bbolsa\b|infla[cç][aã]o|selic|juros|pre[cç]o|decreto|legisla[cç]|\blei\b|20[2-3]\d)/.test(x))return"news";
@@ -783,26 +792,53 @@ var KeylessWebEngine={c:{},off:{},
    try{const j=await this.get("https://pt.wikipedia.org/api/rest_v1/page/summary/"+slug,{ttl:36e5,to:9000}),u=j&&safeUrl(String(j.content_urls&&j.content_urls.desktop&&j.content_urls.desktop.page||"https://pt.wikipedia.org/wiki/"+slug));
     if(u&&j.extract&&j.type!=="disambiguation")out.push({url:u,title:String(j.title||t).slice(0,120),site:"Wikipédia",snippet:String(j.extract).slice(0,220),ctx:String(j.extract).slice(0,1500),date:null,type:"resultado",icon:"📚"})}
    catch(e){if(e.canceled)throw e}}return out},
+ /* Wikidata (CORS aberto com origin=*): descrição curta da entidade, usada quando o DuckDuckGo não traz nada. */
+ async wd(q){if(!q)return[];const j=await this.get("https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&language=pt&uselang=pt&type=item&limit=3&search="+encodeURIComponent(q),{ttl:36e5,to:8000});
+  return(j&&Array.isArray(j.search)?j.search:[]).filter(x=>x&&/^Q\d+$/.test(String(x.id))&&x.description).slice(0,2).map(x=>({url:"https://www.wikidata.org/wiki/"+x.id,title:this.txt(x.label||x.id).slice(0,110),site:"Wikidata",snippet:this.txt(x.description).slice(0,220),ctx:this.txt(x.label||"")+": "+this.txt(x.description).slice(0,400),date:null,type:"consulta",icon:"🗂"}))},
  async ddg(q){if(!q||this.off.ddg>Date.now())return[];
-  try{const j=await this.get("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&no_redirect=1&kl=br-pt&q="+encodeURIComponent(q),{ttl:9e5,to:8000}),out=[];
+  try{const j=await this.via("DuckDuckGo","https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&no_redirect=1&kl=br-pt&q="+encodeURIComponent(q),{ttl:9e5,to:8000}),out=[];
    if(j&&j.AbstractText){const u=safeUrl(String(j.AbstractURL||""));if(u)out.push({url:u,title:String(j.Heading||q).slice(0,120),site:String(j.AbstractSource||"DuckDuckGo").slice(0,40),snippet:String(j.AbstractText).slice(0,220),ctx:String(j.AbstractText).slice(0,1200),date:null,type:"resultado",icon:"🦆"})}
    (j&&Array.isArray(j.RelatedTopics)?j.RelatedTopics:[]).flatMap(t=>t&&Array.isArray(t.Topics)?t.Topics:[t]).slice(0,4).forEach(t=>{const u=t&&safeUrl(String(t.FirstURL||""));if(u&&t.Text)out.push({url:u,title:this.txt(t.Text).slice(0,110),site:"DuckDuckGo",snippet:this.txt(t.Text).slice(0,220),date:null,type:"consulta",icon:"🦆"})});return out}
-  catch(e){if(e.canceled)throw e;this.off.ddg=Date.now()+6e5;tlog("[WEB] DuckDuckGo fora por 10 min: "+Diag(e).slice(0,80));return[]}},
+  catch(e){if(e.canceled)throw e;this.off.ddg=Date.now()+6e5;delete this.path.DuckDuckGo;tlog("[WEB] DuckDuckGo indisponível (direto e pelo leitor público) por 10 min: "+Diag(e).slice(0,80));return[]}},
  /* Classifica a pergunta e consulta só as fontes adequadas; falhas parciais vão para o log técnico. */
  async search(q){const k=this.kind(q),cq=this.clean(q),wq=this.wq(q),today=/(hoje|agora|neste momento|[uú]ltimas)/i.test(q),soft=(p,n)=>p.catch(e=>{if(e.canceled)throw e;tlog("[WEB] "+n+": "+Diag(e).slice(0,90));return[]});let fx=null;
+  const ibq=this.ibq(q),ibp=ibq?this.ibov().catch(e=>{if(e.canceled)throw e;tlog("[WEB] "+String(e&&e.message||e).slice(0,210));return null}):null;
   if(k==="fx"){try{fx=await this.fx()}catch(e){if(e.canceled)throw e;tlog("[WEB] AwesomeAPI: "+Diag(e).slice(0,90))}}
-  const jobs=[];if(k!=="ref")jobs.push(soft(this.news(cq,today),"Google Notícias").then(l=>l.slice(0,k==="mix"?4:8)));if(k==="ref"||k==="mix")jobs.push(soft(this.wiki(wq),"Wikipédia"),this.ddg(wq));
-  return{src:Src.norm((await Promise.all(jobs)).flat(),"fontes abertas",q),fx,kind:k}},
+  const jobs=[];if(k!=="ref")jobs.push(soft(this.news(cq,today),"Google Notícias").then(l=>l.slice(0,k==="mix"?4:8)));if(k==="ref"||k==="mix")jobs.push(soft(this.wiki(wq),"Wikipédia"),this.ddg(wq).then(l=>l.length?l:soft(this.wd(wq),"Wikidata")));
+  const all=(await Promise.all(jobs)).flat(),ib=ibp?await ibp:null;
+  if(ib)all.unshift({url:ib.url,title:"IBOVESPA: "+this.pts(ib.pts)+" pontos"+(isFinite(ib.pct)?" ("+this.pct(ib.pct)+" no dia)":""),site:ib.src,snippet:this.ibovText(ib),ctx:this.ibovText(ib),date:ib.t?new Date(ib.t).toISOString():null,type:"resultado",icon:"📈"});
+  return{src:Src.norm(all,"fontes abertas",q),fx,ib,kind:k}},
+ ibq(q){return/\b(?:ibovespa|ibov|bovespa)\b|\bbolsa\b(?!\s+(?:de\s+estudos?|fam[ií]lia|escolar|atleta|de\s+m[aã]o|t[eé]rmica))/i.test(String(q))},
+ /* IBOVESPA sem chave: HG Brasil (formato json-cors, uso sem chave) e, se faltar, o gráfico público do Yahoo Finance pelo leitor público.
+    Fora da faixa plausível (10 mil a 1 milhão de pontos; variação até 20%), o valor é descartado. Sem dado confiável, nada é inventado. */
+ async ibov(){const ok=(p,v)=>isFinite(p)&&p>1e4&&p<1e6?{pts:+p,pct:isFinite(v)&&Math.abs(v)<=20?+v:NaN}:null,err=[];
+  try{const j=await this.get("https://api.hgbrasil.com/finance?format=json-cors",{ttl:12e4,to:9000}),x=j&&j.results&&j.results.stocks&&j.results.stocks.IBOVESPA,r=x&&ok(parseFloat(x.points),parseFloat(x.variation));
+   if(r)return Object.assign(r,{t:null,src:"HG Brasil",url:"https://hgbrasil.com/status/finance"});err.push("HG Brasil: resposta sem o índice")}catch(e){if(e.canceled)throw e;err.push("HG Brasil: "+String(e&&e.message||e).slice(0,70))}
+  try{const j=await this.relay("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1d&interval=1d",{ttl:12e4,to:12000}),m=j&&j.chart&&Array.isArray(j.chart.result)&&j.chart.result[0]&&j.chart.result[0].meta,
+    p=m?parseFloat(m.regularMarketPrice):NaN,pc=m?parseFloat(m.chartPreviousClose!=null?m.chartPreviousClose:m.previousClose):NaN,r=ok(p,pc>0?(p/pc-1)*100:NaN),ts=m?+m.regularMarketTime*1000:NaN;
+   if(r)return Object.assign(r,{t:ts>9466848e5&&ts<Date.now()+36e5?ts:null,src:"Yahoo Finance",url:"https://finance.yahoo.com/quote/%5EBVSP/"});err.push("Yahoo Finance: resposta sem o índice")}catch(e){if(e.canceled)throw e;err.push("Yahoo Finance: "+String(e&&e.message||e).slice(0,70))}
+  throw new Error("IBOVESPA indisponível ("+err.join("; ")+")")},
+ pts(v){return Math.round(v).toLocaleString("pt-BR")},
+ pct(v){return(v>0?"+":"")+v.toLocaleString("pt-BR",{maximumFractionDigits:2})+"%"},
+ ibovText(r){return"IBOVESPA ("+r.src+", "+r.url+"): "+this.pts(r.pts)+" pontos"+(isFinite(r.pct)?", variação no dia "+this.pct(r.pct):"")+(r.t?", atualizado em "+new Date(r.t).toLocaleString("pt-BR"):", horário não informado pela fonte")+"."},
  async fx(){const j=await this.get("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-BRL",{ttl:6e4,to:10000}),L={USDBRL:"Dólar",EURBRL:"Euro",BTCBRL:"Bitcoin"},l=[];
   for(const k in L){const x=j&&j[k];if(!x||!isFinite(parseFloat(x.bid)))continue;const r=+x.timestamp,ts=r>1e12?r:r>1e9?r*1000:Date.parse(String(x.create_date||"").replace(" ","T")+"-03:00");
    l.push({k,n:L[k],bid:parseFloat(x.bid),ask:parseFloat(x.ask),pct:parseFloat(x.pctChange),t:isNaN(ts)||ts>Date.now()+36e5?null:ts})}
   if(!l.length)throw new Error("AwesomeAPI: resposta sem cotações.");return{l,src:"AwesomeAPI",url:"https://economia.awesomeapi.com.br"}},
  brl(v,d){return isFinite(v)?v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:d||2}):"—"},
- fxText(f){return"Cotações ("+f.src+", "+f.url+"):\n"+f.l.map(x=>x.n+": compra R$ "+this.brl(x.bid,4)+", venda R$ "+this.brl(x.ask,4)+(isFinite(x.pct)?", variação no dia "+x.pct.toLocaleString("pt-BR")+"%":"")+(x.t?", atualizado em "+new Date(x.t).toLocaleString("pt-BR"):", horário não informado")).join("\n")+"\nA AwesomeAPI não fornece o IBOVESPA: cite o índice só se ele aparecer nas fontes, com veículo e horário."},
- async fxTool(t){AM.go("SEARCHING","CONSULTANDO COTAÇÕES");let f;try{f=await this.fx()}catch(e){if(e.canceled)throw e;tlog("[COTAÇÃO] "+Diag(e).slice(0,100));return"Não consegui consultar as cotações agora, senhor. Prefiro não arriscar um valor desatualizado; tente de novo em instantes."}
+ fxText(f){return"Cotações ("+f.src+", "+f.url+"):\n"+f.l.map(x=>x.n+": compra R$ "+this.brl(x.bid,4)+", venda R$ "+this.brl(x.ask,4)+(isFinite(x.pct)?", variação no dia "+x.pct.toLocaleString("pt-BR")+"%":"")+(x.t?", atualizado em "+new Date(x.t).toLocaleString("pt-BR"):", horário não informado")).join("\n")},
+ async fxTool(t){AM.go("SEARCHING","CONSULTANDO COTAÇÕES");const ibp=this.ibq(t)?this.ibov().catch(e=>{if(e.canceled)throw e;tlog("[IBOVESPA] "+String(e&&e.message||e).slice(0,210));return null}):null;let f,ib=null;
+  try{f=await this.fx()}catch(e){if(e.canceled)throw e;tlog("[COTAÇÃO] "+Diag(e).slice(0,100));if(ibp&&(ib=await ibp))return this.ibovTool(t,ib);return"Não consegui consultar as cotações agora, senhor. Prefiro não arriscar um valor desatualizado; tente de novo em instantes."}
+  if(ibp)ib=await ibp;
   const want=/euro/i.test(t)?"EURBRL":/bitcoin|btc/i.test(t)?"BTCBRL":"USDBRL",m=f.l.find(x=>x.k===want)||f.l[0],tm=m.t?new Date(m.t):null,hm=tm?tm.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"";
-  card("Cotações",f.l.map(x=>x.n+": R$ "+this.brl(x.bid,x.bid<10?4:2)+(isFinite(x.pct)?" ("+(x.pct>0?"+":"")+x.pct.toLocaleString("pt-BR")+"% no dia)":"")),[{title:"Fonte: AwesomeAPI (economia.awesomeapi.com.br)",url:"https://docs.awesomeapi.com.br/api-de-moedas",site:"AwesomeAPI",icon:"💱"}],[el("div","small","Valores de compra"+(tm?", atualizados às "+hm+" de "+tm.toLocaleDateString("pt-BR"):"; a fonte não informou o horário")+". O IBOVESPA não é coberto por esta fonte.")],{tag:"MERCADO · COTAÇÕES",big:"R$ "+this.brl(m.bid)});
-  S.lastSearch=Date.now();S.lastSearchQ=t;return"O "+m.n.toLowerCase()+" está em R$ "+this.brl(m.bid)+", segundo a AwesomeAPI"+(tm?", às "+hm:"")+"."+(isFinite(m.pct)&&Math.abs(m.pct)>=.01?" Variação de "+Math.abs(m.pct).toLocaleString("pt-BR")+"% "+(m.pct>0?"para cima":"para baixo")+" no dia.":"")}};
+  const li=f.l.map(x=>x.n+": R$ "+this.brl(x.bid,x.bid<10?4:2)+(isFinite(x.pct)?" ("+(x.pct>0?"+":"")+x.pct.toLocaleString("pt-BR")+"% no dia)":"")),fo=[{title:"Fonte: AwesomeAPI (economia.awesomeapi.com.br)",url:"https://docs.awesomeapi.com.br/api-de-moedas",site:"AwesomeAPI",icon:"💱"}];
+  if(ib){li.push("IBOVESPA: "+this.pts(ib.pts)+" pontos"+(isFinite(ib.pct)?" ("+this.pct(ib.pct)+" no dia)":"")+" · "+ib.src);fo.push({title:"Fonte do IBOVESPA: "+ib.src,url:ib.url,site:ib.src,icon:"📈"})}
+  card("Cotações",li,fo,[el("div","small","Valores de compra"+(tm?", atualizados às "+hm+" de "+tm.toLocaleDateString("pt-BR"):"; a fonte não informou o horário")+"."+(ib?" IBOVESPA "+(ib.t?"às "+new Date(ib.t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"sem horário informado pela fonte")+"; pode haver atraso em relação ao pregão.":ibp?" O IBOVESPA não respondeu nas fontes abertas agora.":""))],{tag:"MERCADO · COTAÇÕES",big:"R$ "+this.brl(m.bid)});
+  S.lastSearch=Date.now();S.lastSearchQ=t;return"O "+m.n.toLowerCase()+" está em R$ "+this.brl(m.bid)+", segundo a AwesomeAPI"+(tm?", às "+hm:"")+"."+(isFinite(m.pct)&&Math.abs(m.pct)>=.01?" Variação de "+Math.abs(m.pct).toLocaleString("pt-BR")+"% "+(m.pct>0?"para cima":"para baixo")+" no dia.":"")+(ib?" O IBOVESPA está em "+this.pts(ib.pts)+" pontos, segundo "+ib.src+".":ibp?" O IBOVESPA não respondeu nas fontes abertas agora; prefiro não arriscar um número.":"")},
+ async ibovTool(t,pre){AM.go("SEARCHING","CONSULTANDO O IBOVESPA");let r=pre;if(!r){try{r=await this.ibov()}catch(e){if(e.canceled)throw e;tlog("[IBOVESPA] "+String(e&&e.message||e).slice(0,210));return"Não consegui um valor confiável do IBOVESPA agora, senhor: as fontes abertas não responderam. Prefiro não arriscar um número; tente de novo em instantes ou peça as notícias do mercado."}}
+  const tm=r.t?new Date(r.t):null,hm=tm?tm.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"",p=this.pts(r.pts);
+  card("IBOVESPA",[p+" pontos"+(isFinite(r.pct)?" ("+this.pct(r.pct)+" no dia)":"")],[{title:"Fonte: "+r.src,url:r.url,site:r.src,icon:"📈"}],[el("div","small",(tm?"Atualizado às "+hm+" de "+tm.toLocaleDateString("pt-BR"):"A fonte não informou o horário")+". Pode haver atraso em relação ao pregão.")],{tag:"MERCADO · IBOVESPA",big:p+" pts"});
+  S.lastSearch=Date.now();S.lastSearchQ=t;return"O IBOVESPA está em "+p+" pontos, segundo "+r.src+(tm?", às "+hm:"")+"."+(isFinite(r.pct)&&Math.abs(r.pct)>=.01?" Variação de "+Math.abs(r.pct).toLocaleString("pt-BR",{maximumFractionDigits:2})+"% "+(r.pct>0?"para cima":"para baixo")+" no dia.":"")}};
 /* Localização só com consentimento explícito: o cartão pede autorização antes de acionar a permissão do navegador; coordenadas arredondadas (3 casas, ~100 m), usadas só na consulta à Open-Meteo e nunca registradas. */
 var Geo={
  ask(t){const a=el("div","evo-act"),ok=btn("USAR MINHA LOCALIZAÇÃO",()=>{S.cfg.geoOk=Date.now();saveAll();Stage.dockHero();handle(t||"como está o clima agora","text",{resume:1})}),no=btn("Prefiro dizer a cidade",()=>{S.cfg.geoOk=0;saveAll();Stage.dockHero();cap("Diga, por exemplo: “clima em Curitiba”, ou salve uma cidade padrão em ☰ > Conta.",false,true)});ok.className="big";a.append(ok,no);
@@ -888,7 +924,8 @@ const TOOLS=[
  {id:"open",test:t=>/^\s*(?:jarvis,?\s*)?(abra|abrir|acesse|entre no|vá para)\s+(o |a |no |na )?(site (do |da |de )?)?(.+)/i.exec(t),run:async m=>{const raw=m[5].trim(),k=raw.toLowerCase().replace(/[.!?]+$/,""),sm=/(?:pesquise|procure|busque)\s+(?:sobre|por)?\s*(.+)/i.exec(raw);
    const u=/nova (guia|aba)/i.test(k)&&sm?"https://www.google.com/search?q="+encodeURIComponent(sm[1].replace(/[.!?]+$/,"")):SITES[k]||"https://www.google.com/search?q="+encodeURIComponent(raw);
    card("Abrir página",[u],[{title:"Abrir em nova guia",url:u}]);const w=window.open(u,"_blank","noopener");return w!==null?"Abrindo em uma nova guia.":"O navegador bloqueou a nova guia. Toque no link do painel para abrir."}},
- {id:"fx",test:t=>/\b(?:cota[cç][aã]o|quanto (?:est[aá]|t[aá]|custa|vale)|pre[cç]o|valor)\b[^?]{0,24}\b(?:d[oó]lar|euro|bitcoin|btc)\b|\b(?:d[oó]lar|euro|bitcoin)\s+(?:hoje|agora)\b/i.exec(t),run:async(m,t)=>KeylessWebEngine.fxTool(t)},
+ {id:"fx",test:t=>/\b(?:cota[cç][aã]o|quanto (?:est[aá]|t[aá]|custa|vale)|pre[cç]o|valor)(?![a-zà-ú])[^?]{0,24}\b(?:d[oó]lar|euro|bitcoin|btc)\b|\b(?:d[oó]lar|euro|bitcoin)\s+(?:hoje|agora)\b/i.exec(t),run:async(m,t)=>KeylessWebEngine.fxTool(t)},
+ {id:"ibov",test:t=>!/not[ií]cia|manchete|por ?qu[eê]|motivo|explique|o que [eé]\b/i.test(t)&&/\b(?:ibovespa|ibov)\b|[ií]ndice (?:da )?bovespa\b|\b(?:como|quanto) (?:est[aá]|t[aá]|anda|fechou|abriu|subiu|caiu) a bolsa\b|\ba bolsa (?:brasileira |de valores |b3 )?(?:hoje|agora|fechou|abriu|subiu|caiu)\b|\bpontos? da bolsa\b/i.exec(t),run:async(m,t)=>KeylessWebEngine.ibovTool(t)},
  {id:"wx",test:t=>/(previsão|clima|temperatura|vai chover|chuva|como está o tempo|tempo (hoje|amanhã|em ))/i.exec(t),run:async(m,t)=>weather(t)},
  {id:"cal",test:t=>/(compromisso|agenda|reuni(ão|oes|ões)|horário livre)/i.exec(t)&&!/(marque|agende|crie)/i.test(t),run:async(m,t)=>calendar(t)},
  {id:"hora",test:t=>/(que horas|horas são|hora atual)/i.exec(t),run:async()=>"São "+(await Local.run("now",0,2)).h+"."},
@@ -943,6 +980,14 @@ const T={
  stats(d){const a=d.slice().sort((x,y)=>x-y),n=a.length,s=a.reduce((x,y)=>x+y,0);return{n,soma:s,media:s/n,mediana:n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2,min:a[0],max:a[n-1]}},
  freq(d){const m={};d.toLowerCase().split(/[^a-zà-ú0-9]+/).forEach(w=>{if(w.length>4)m[w]=(m[w]||0)+1});return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,10)},
  summ(d){const s=d.match(/[^.!?]+[.!?]/g)||[d],f={};d.toLowerCase().split(/[^a-zà-ú]+/).forEach(w=>{if(w.length>4)f[w]=(f[w]||0)+1});return s.map((x,i)=>({x,i,v:x.toLowerCase().split(/[^a-zà-ú]+/).reduce((a,w)=>a+(f[w]||0),0)/Math.sqrt(x.length)})).sort((a,b)=>b.v-a.v).slice(0,3).sort((a,b)=>a.i-b.i).map(o=>o.x.trim()).join(" ")},
+ /* Frequência fundamental mediana (YIN simplificado, 60–400 Hz) de uma amostra de voz: identifica o timbre de vozes neurais sem gênero nos metadados. */
+ f0(d){let x=d.x,sr=d.sr;const f=Math.max(1,Math.floor(sr/16000));if(f>1){const y=new Float32Array(Math.floor(x.length/f));for(let i=0;i<y.length;i++){let s=0;for(let j=0;j<f;j++)s+=x[i*f+j];y[i]=s/f}x=y;sr/=f}
+  const mn=Math.floor(sr/400),mx=Math.ceil(sr/60),W=mx+1,hop=Math.floor(sr/100),dd=new Float32Array(mx+2),out=[];let pk=0;for(let i=0;i<x.length;i++)pk=Math.max(pk,Math.abs(x[i]));if(!pk)return{hz:0,n:0};
+  for(let s=0;s+W+mx<x.length;s+=hop){let e=0;for(let i=s;i<s+W;i++)e+=x[i]*x[i];if(Math.sqrt(e/W)<pk*.06)continue;
+   let run=0;dd[0]=1;for(let t=1;t<=mx;t++){let v=0;for(let i=s;i<s+W;i++){const q=x[i]-x[i+t];v+=q*q}run+=v;dd[t]=run?v*t/run:1}
+   let t=mn;for(;t<=mx;t++)if(dd[t]<.15){while(t<mx&&dd[t+1]<dd[t])t++;break}if(t>mx)continue;
+   const a=dd[t-1],b=dd[t],c=t<mx?dd[t+1]:b,dn=a-2*b+c;out.push(sr/(t+(dn?(a-c)/(2*dn):0)))}
+  out.sort((a,b)=>a-b);return{hz:out.length?out[out.length>>1]:0,n:out.length}},
  /* ---- JarvisMemoryCore no Web Worker: lê o IndexedDB direto e pontua por TF-IDF + palavras-chave + recência ---- */
  _tk(s){const sw=T._sw||(T._sw=new Set("que para com uma por como mais mas dos das nos nas pela pelo pelos pelas sobre entre quando onde qual quais quem isso isto esse essa este esta aquele aquela meu minha meus minhas seu sua seus suas voce voces ele ela eles elas nao sim tem ter ser foi era sao estou esta estao fazer faz fiz vai vou ja ainda tambem muito muita pouco aqui ali agora depois antes entao porque pois jarvis senhor favor pode poderia quero gostaria preciso diga fale lhe the and you".split(" ")));
   return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split(/[^a-z0-9]+/).filter(w=>w.length>2&&!sw.has(w)).map(w=>w.length>4&&w.charAt(w.length-1)==="s"?w.slice(0,-1):w)},
@@ -1102,7 +1147,7 @@ function control(t){const x=t.toLowerCase();
 /* ===== 7. Orquestração ===== */
 let busy=false,lastNorm="",lastAt=0;
 /* Cada interação tem um id (S.iid) e um AbortController (Ops). “resume” retoma um pedido pendente depois do login no Puter ou de um consentimento, sem repetir a fala do usuário. */
-const TOOLMETA={wx:"dados da Open-Meteo",fx:"dados da AwesomeAPI",radar:"radar de notícias",img:"estúdio de imagens",gal:"galeria local",bomdia:"protocolo Bom Dia",cal:"Google Agenda",eye:"visão"};
+const TOOLMETA={wx:"dados da Open-Meteo",fx:"dados da AwesomeAPI",ibov:"índice em fontes abertas",radar:"radar de notícias",img:"estúdio de imagens",gal:"galeria local",bomdia:"protocolo Bom Dia",cal:"Google Agenda",eye:"visão"};
 async function handle(text,mode,o){o=o||{};
  text=String(text||"").trim();const img=o.resume?o.img||null:S.img;if(!text&&!img)return;
  const cmd=text.replace(/^\s*(?:(?:ok|ei|eae|e aí|olá|oi|fala)[\s,]+)?jarvis\b[\s,!.:?-]*/i,"").trim();
@@ -1213,28 +1258,55 @@ const femVoice=v=>/(female|feminin|mulher|maria|francisca|luciana|fernanda|helen
 const maleVoice=v=>!!v&&!femVoice(v)&&(VPRI.some(r=>r.test(v.name))||/(\bmale\b|masculin|ant[oô]nio|f[aá]bio|humberto|daniel|felipe|joaquim|luciano|donato|j[uú]lio|nicolau|val[eé]rio|duarte)/i.test(v.name));
 function voiceScore(v){let p=/pt[-_]br/i.test(v.lang)?20:0;const i=VPRI.findIndex(r=>r.test(v.name));if(i>=0)p+=200-i*10;else if(maleVoice(v))p+=100;else if(femVoice(v))p-=200;if(/natural|online|neural/i.test(v.name))p+=8;if(v.localService)p+=1;return p}
 function pickVoice(){const vs=voices();if(!vs.length)return null;const sv=vs.find(v=>v.name===S.cfg.voice);if(sv)return sv;return vs.slice().sort((a,b)=>voiceScore(b)-voiceScore(a))[0]}
-/* Voz neural do Puter (txt2speech): voz pt-BR escolhida pelos metadados de listVoices. A escolha automática exige evidência de voz masculina nos metadados; sem ela, fica a voz do sistema ou a voz escolhida em ☰. O preço do catálogo (listEngines) respeita o teto de custo. */
-var NeuralVoice={l:null,eng:null,at:0,busy:null,why:"",
+/* Voz neural do Puter (txt2speech): só vozes pt-BR do catálogo (listVoices). O gênero vem, nesta ordem, dos metadados, da documentação do provedor (só para vozes que o catálogo devolveu) ou do timbre medido numa amostra curta. A escolha automática exige voz masculina identificada; sem ela, fica a voz do sistema ou a voz escolhida em ☰. O preço do catálogo (listEngines) respeita o teto de custo. */
+var NeuralVoice={l:null,eng:null,at:0,busy:null,why:"",pb:null,tried:0,
+ /* Amazon Polly, vozes pt-BR documentadas pela AWS: Camila e Vitória (femininas), Ricardo e Thiago (masculinas). */
+ DOC:{camila:"f",vitoria:"f",ricardo:"m",thiago:"m"},
  meta(v){if(!v||typeof v!=="object"||!v.id)return null;const lg=v.language&&typeof v.language==="object"?v.language:{},lc=String(lg.code||v.language_code||v.lang||"").toLowerCase(),ln=String(lg.name||"").toLowerCase(),lab=v.labels&&typeof v.labels==="object"?v.labels:{},
-  g=String(v.gender||lab.gender||"").toLowerCase(),d=(String(v.description||"")+" "+String(v.name||"")+" "+String(lab.description||"")).toLowerCase(),fem=/fem|female|mulher/.test(g)||/\b(female|feminin[ao]|mulher|voz feminina)\b/.test(d);
-  return{id:String(v.id).slice(0,80),name:String(v.name||v.id).slice(0,60),prov:String(v.provider||"").slice(0,30),br:/pt[-_]br|brazil|brasil/.test(lc+" "+ln),male:!fem&&(/^(male|masc|homem)/.test(g)||/\b(male|masculin[ao]|homem|voz masculina)\b/.test(d)),fem,eng:Array.isArray(v.supported_engines)?v.supported_engines.slice(0,5).map(String):[]}},
+  g=String(v.gender||lab.gender||"").toLowerCase(),d=(String(v.description||"")+" "+String(v.name||"")+" "+String(lab.description||"")).toLowerCase(),fem=/fem|female|mulher/.test(g)||/\b(female|feminin[ao]|mulher|voz feminina)\b/.test(d),
+  ma=!fem&&(/^(male|masc|homem)/.test(g)||/\b(male|masculin[ao]|homem|voz masculina)\b/.test(d)),prov=String(v.provider||"").slice(0,30),nm=String(v.name||v.id),
+  dg=!fem&&!ma&&/polly/i.test(prov)?this.DOC[nm.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split(/[^a-z]+/).filter(Boolean)[0]]||"":"";
+  return{id:String(v.id).slice(0,80),name:nm.slice(0,60),prov,br:/pt[-_]br|brazil|brasil/.test(lc+" "+ln),male:ma||dg==="m",fem:fem||dg==="f",src:ma||fem?"meta":dg?"doc":"",eng:Array.isArray(v.supported_engines)?v.supported_engines.slice(0,5).map(String):[]}},
+ f0c(){try{const c=JSON.parse(localStorage.getItem("jarvis_voice_f0")||"{}");return c&&typeof c==="object"?c:{}}catch(e){return{}}},
+ /* Aplica o timbre já medido (guardado por 30 dias) às vozes ainda sem gênero. */
+ apply(){const c=this.f0c(),now=Date.now();(this.l||[]).forEach(v=>{const r=c[v.prov+"|"+v.id];if(!v.male&&!v.fem&&r&&(r.g==="m"||r.g==="f")&&now-r.t<2592e6){v.male=r.g==="m";v.fem=r.g==="f";v.src="timbre";v.hz=r.hz}});return this.l},
  async load(force){const k="jarvis_puter_voices",now=Date.now();if(!force&&this.l&&now-this.at<864e5)return this.l;
-  if(!force&&!this.l){try{const c=JSON.parse(localStorage.getItem(k)||"null");if(c&&now-c.t<864e5&&Array.isArray(c.l)){this.l=c.l;this.eng=c.e||null;this.at=c.t;return this.l}}catch(e){}}
+  if(!force&&!this.l){try{const c=JSON.parse(localStorage.getItem(k)||"null");if(c&&now-c.t<864e5&&Array.isArray(c.l)){this.l=c.l;this.eng=c.e||null;this.at=c.t;this.apply();setTimeout(()=>this.auto(),0);return this.l}}catch(e){}}
   if(this.busy)return this.busy;
   return this.busy=(async()=>{try{const p=await loadPuterSDK(),T=p.ai.txt2speech,arr=r=>{if(typeof r==="string"){try{r=JSON.parse(r)}catch(e){r=[]}}return Array.isArray(r)?r:[]};let raw;
     try{raw=arr(await withTO(Promise.resolve(T.listVoices({provider:"all"})),12000))}catch(e){raw=arr(await withTO(Promise.resolve(T.listVoices()),12000))}
     const eng={};try{arr(await withTO(Promise.resolve(T.listEngines({provider:"all"})),10000)).forEach(x=>{if(x&&x.provider&&x.id&&isFinite(x.pricing_per_million_chars))eng[x.provider+"/"+x.id]=+x.pricing_per_million_chars})}catch(e){}
-    this.l=raw.map(v=>this.meta(v)).filter(v=>v&&v.br).slice(0,40);this.eng=eng;this.at=Date.now();this.why="";try{localStorage.setItem(k,JSON.stringify({t:this.at,l:this.l,e:eng}))}catch(e){}CloudUI.ui();return this.l}
+    this.l=raw.map(v=>this.meta(v)).filter(v=>v&&v.br).slice(0,40);this.eng=eng;this.at=Date.now();this.why="";try{localStorage.setItem(k,JSON.stringify({t:this.at,l:this.l,e:eng}))}catch(e){}this.apply();CloudUI.ui();setTimeout(()=>this.auto(),0);return this.l}
    catch(e0){const e=perr(e0);this.why="lista de vozes indisponível: "+Diag(e).slice(0,80);throw e}finally{this.busy=null}})()},
  /* Teto de custo da voz: Econômico até US$ 20 por 1M de caracteres; Equilibrado até 60; Máximo sem limite. Preço não informado só a partir do Equilibrado. */
  cfg(v,user){const cap=KeylessMultiAIRouter.cap(),lim=cap>=3?Infinity:cap===2?60:20,Q=["neural","generative","long-form","standard"],engs=v.eng.length?Q.filter(e=>v.eng.indexOf(e)>=0).concat(v.eng.filter(e=>Q.indexOf(e)<0)):[""];
-  for(const e of engs){const pr=this.eng?this.eng[v.prov+"/"+e]:undefined,known=isFinite(pr);if(known?pr>lim:cap<2)continue;return{id:v.id,name:v.name,prov:v.prov,engine:e,price:known?pr:null,user:!!user}}return null},
+  for(const e of engs){const pr=this.eng?this.eng[v.prov+"/"+e]:undefined,known=isFinite(pr);if(known?pr>lim:cap<2)continue;return{id:v.id,name:v.name,prov:v.prov,engine:e,price:known?pr:null,user:!!user,src:v.src||"",hz:v.hz||0}}return null},
  pick(){const l=this.l||[];if(S.cfg.pvid){const u=l.find(v=>v.prov+"|"+v.id===S.cfg.pvid);if(u){const c=this.cfg(u,true);if(c)return c;this.why="a voz escolhida está acima do teto de custo";return null}}
   for(const v of l.filter(v=>v.male)){const c=this.cfg(v);if(c)return c}
-  this.why=!l.length?"o catálogo não trouxe vozes pt-BR":l.some(v=>v.male)?"nenhuma voz masculina pt-BR dentro do teto de custo":"o catálogo não identifica uma voz masculina pt-BR; escolha uma em ☰ ou siga com a voz do sistema";return null},
- ready(){if(S.cfg.pvoice===false||S.cfg.puter===false||!PuterAuth.on())return null;if(!this.l||Date.now()-this.at>864e5){this.load().catch(()=>{});if(!this.l)return null}return this.pick()},
+  this.why=!l.length?"o catálogo não trouxe vozes pt-BR":l.some(v=>v.male)?"nenhuma voz masculina pt-BR dentro do teto de custo":this.pb?"identificando pelo timbre as vozes pt-BR sem gênero informado":"nenhuma voz pt-BR identificada como masculina (metadados, documentação do provedor ou timbre); escolha uma em ☰ ou siga com a voz do sistema";return null},
+ /* Sem voz masculina identificada e sem escolha manual: mede o timbre uma vez por sessão (se a opção estiver ligada). */
+ auto(){if(this.tried||this.pb||S.cfg.vprobe===false||S.cfg.pvoice===false||S.cfg.puter===false||S.cfg.pvid||!PuterAuth.on()||!this.l||this.pick())return;this.tried=1;this.probe().catch(()=>{})},
+ /* Identificação pelo timbre: sintetiza uma frase curta (cerca de 50 caracteres, motor dentro do teto de custo) e mede no Web Worker a frequência fundamental mediana.
+    Abaixo de 155 Hz: masculina; acima de 175 Hz: feminina; entre os dois ou com pouca fala detectada, continua sem gênero. No máximo 3 vozes por vez; resultado guardado por 30 dias (falha: 3 dias). */
+ async probe(force){if(this.pb)return this.pb;const c=this.f0c(),now=Date.now(),k=v=>v.prov+"|"+v.id,fresh=r=>r&&now-r.t<(r.err?2592e5:2592e6),
+   todo=(this.l||[]).filter(v=>!v.male&&!v.fem&&(force||!fresh(c[k(v)]))&&this.cfg(v)).sort((a,b)=>((c[k(a)]||{}).t||0)-((c[k(b)]||{}).t||0)).slice(0,3);
+  if(!todo.length)return 0;
+  this.pb=(async()=>{let n=0;try{for(const v of todo){let r;
+     try{r=await this.f0(this.cfg(v))}catch(e0){const e=perr(e0);tlog("[VOZ] Timbre de "+v.name+" não medido: "+Diag(e).slice(0,80));if(e.puterAuth||e.funds||e.status===401||e.status===402)break;c[k(v)]={hz:0,g:"?",err:1,t:Date.now()};continue}
+     const hz=Math.round(r&&r.hz||0),g=r&&r.n>=8&&hz?(hz<155?"m":hz>175?"f":"?"):"?";c[k(v)]={hz,g,t:Date.now()};n++;
+     if(g!=="?"){v.male=g==="m";v.fem=g==="f";v.src="timbre";v.hz=hz}
+     tlog("[VOZ] "+v.name+" ("+v.prov+"): timbre ~"+hz+" Hz → "+(g==="m"?"voz masculina":g==="f"?"voz feminina":"indefinido; continua sem gênero")+".")}
+    try{localStorage.setItem("jarvis_voice_f0",JSON.stringify(c))}catch(e){}}
+   finally{this.pb=null;try{CloudUI.voices();CloudUI.ui()}catch(e){}}return n})();CloudUI.ui();return this.pb},
+ async f0(vc){if(!vc)throw new Error("voz acima do teto de custo");const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!O)throw new Error("Web Audio indisponível");
+  const src=await generateNeuralSpeech("Bom dia, senhor. Todos os sistemas estão prontos.",vc),r=await withTO(fetch(src,{credentials:"omit"}),15000);if(!r.ok)throw new Error("HTTP "+r.status);const ab=await r.arrayBuffer();
+  let ox;try{ox=new O(1,1,16000)}catch(e){ox=new O(1,1,44100)}
+  const b=await new Promise((ok,no)=>{try{const p=ox.decodeAudioData(ab,ok,no);if(p&&p.then)p.then(ok,no)}catch(e){no(e)}});
+  return Local.run("f0",{x:b.getChannelData(0).slice(0,Math.round(b.sampleRate*6)),sr:b.sampleRate})},
+ ready(){if(S.cfg.pvoice===false||S.cfg.puter===false||!PuterAuth.on())return null;if(!this.l||Date.now()-this.at>864e5){this.load().catch(()=>{});if(!this.l)return null}const c=this.pick();if(!c)this.auto();return c},
+ gtxt(c){return c.user?" · escolhida por você":c.src==="timbre"?" · masculina pelo timbre (~"+c.hz+" Hz)":c.src==="doc"?" · masculina pela documentação do provedor":" · masculina pelos metadados"},
  status(){if(S.cfg.pvoice===false)return"desativada";if(!PuterAuth.on())return"aguardando conexão com o Puter";if(!this.l)return this.why||"lista de vozes carregada no primeiro uso";const c=this.pick();
-  return c?c.name+" ("+[c.prov,c.engine].filter(Boolean).join("/")+")"+(c.price!=null?" · ~US$ "+c.price.toLocaleString("pt-BR")+"/1M caracteres":" · preço não informado")+(c.user?" · escolhida por você":""):"voz do sistema: "+this.why}};
+  return c?c.name+" ("+[c.prov,c.engine].filter(Boolean).join("/")+")"+(c.price!=null?" · ~US$ "+c.price.toLocaleString("pt-BR")+"/1M caracteres":" · preço não informado")+this.gtxt(c):"voz do sistema: "+this.why}};
 /* Uma chamada txt2speech (até 3000 caracteres; acima disso, corta no fim de frase). Devolve a URL do áudio (data URI ou endereço do Puter). */
 async function generateNeuralSpeech(text,vc){const p=await PuterAuth.ready();text=String(text||"").trim();if(!text)throw new Error("texto vazio");if(text.length>3000)text=segsOf(text,2900)[0].slice(0,3000);
  const opt={language:"pt-BR",voice:vc.id};if(vc.prov)opt.provider=vc.prov;if(vc.engine)opt.engine=vc.engine;
@@ -1405,15 +1477,18 @@ var CloudUI={box:null,q:"",vsel:null,
   vs.setAttribute("aria-label","Voz neural do Puter");this.vsel=vs;this.voices();vs.onchange=()=>{S.cfg.pvid=vs.value;saveAll();this.ui()};
   const con=btn("Conectar Puter",()=>{if(PuterAuth.on()){PuterAuth.out();st.textContent="Desconectado do Puter.";return}PuterAuth.signIn(st)}),cancel=btn("Cancelar operação",()=>{Ops.cancel();st.textContent="Operação em andamento cancelada."});con.dataset.k="con";cancel.dataset.k="cancel";
   c1.append(con,btn("Atualizar",async()=>{st.textContent="Atualizando…";try{if(PuterAuth.on()){await Promise.all([KeylessMultiAIRouter.catalog(true),NeuralVoice.load(true).catch(()=>{}),this.quota(),PuterAuth.user()]);this.voices();st.textContent="Catálogo, vozes e saldo atualizados."}else st.textContent="Conecte o Puter para atualizar o catálogo e o saldo."}catch(e){st.textContent=Diag(perr(e))}this.ui()}),
-   cancel,btn("Testar voz neural",async()=>{st.textContent="Gerando a voz…";try{st.textContent=await Voice.testPuter()}catch(e){st.textContent=Diag(perr(e))}this.ui()}));
+   cancel,btn("Testar voz neural",async()=>{st.textContent="Gerando a voz…";try{st.textContent=await Voice.testPuter()}catch(e){st.textContent=Diag(perr(e))}this.ui()}),
+   btn("Identificar vozes",async()=>{if(!PuterAuth.on()){st.textContent="Conecte o Puter para identificar as vozes.";return}st.textContent="Medindo o timbre das vozes pt-BR sem gênero informado…";
+    try{await NeuralVoice.load();const n=await NeuralVoice.probe(true);st.textContent=n?n+" voz(es) medida(s). Resultado em Voz neural e no registro técnico.":"Nenhuma voz pt-BR sem gênero informado, dentro do teto de custo, para medir."}catch(e){st.textContent=Diag(perr(e))}this.voices();this.ui()}));
   w.append(h,this.chk(S.cfg.puter!==false,"Usar o Puter como camada central (conversa, pesquisa, visão, imagens e voz)",v=>{S.cfg.puter=v;Pills.ui()}),g,r1,
    this.chk(S.cfg.pvoice!==false,"Voz neural do Puter quando conectado (consome créditos, dentro do teto)",v=>{S.cfg.pvoice=v}),vs,
+   this.chk(S.cfg.vprobe!==false,"Identificar pelo timbre as vozes sem gênero informado (até 3 frases curtas, dentro do teto; resultado guardado por 30 dias)",v=>{S.cfg.vprobe=v;if(v)NeuralVoice.tried=0}),
    this.chk(S.cfg.imgOk===true,"Gerar imagens pelo Puter (sem isso, só a fila gratuita do AI Horde)",v=>{S.cfg.imgOk=v}),
    this.chk(S.cfg.horde!==false,"AI Horde anônimo como reserva de imagens (fila comunitária)",v=>{S.cfg.horde=v}),c1,st,
    el("div","small","Sem chave de API no código: o uso sai da sua conta Puter, com limites mensais definidos pelo Puter, então não é ilimitado. O login do Puter é separado do login do Jarvis e só abre quando o senhor toca em Conectar. O SDK só é carregado quando um pedido precisa da nuvem."));
   this.box=w;this.ui();return w},
- voices(){const s=this.vsel;if(!s)return;const a=el("option","","Voz neural automática (masculina, pelos metadados)");a.value="";s.replaceChildren(a);
-  (NeuralVoice.l||[]).forEach(v=>{const o=el("option","",v.name+" · "+v.prov+(v.male?" · masculina":v.fem?" · feminina":" · gênero não informado"));o.value=v.prov+"|"+v.id;s.append(o)});s.value=S.cfg.pvid||"";if(s.value!==(S.cfg.pvid||""))s.value=""},
+ voices(){const s=this.vsel;if(!s)return;const a=el("option","","Voz neural automática (masculina identificada)");a.value="";s.replaceChildren(a);
+  (NeuralVoice.l||[]).forEach(v=>{const w=v.src==="timbre"?" (timbre ~"+v.hz+" Hz)":v.src==="doc"?" (documentação do provedor)":"",o=el("option","",v.name+" · "+v.prov+(v.male?" · masculina"+w:v.fem?" · feminina"+w:" · gênero não informado"));o.value=v.prov+"|"+v.id;s.append(o)});s.value=S.cfg.pvid||"";if(s.value!==(S.cfg.pvid||""))s.value=""},
  async quota(){if(!PuterAuth.on()){this.q="";return}try{const u=await withTO(Promise.resolve(window.puter.auth.getMonthlyUsage()),10000),a=u&&u.allowanceInfo;
    if(a&&isFinite(a.remaining)&&isFinite(a.monthUsageAllowance)&&a.monthUsageAllowance>0){const r=a.remaining/1e8,t=a.monthUsageAllowance/1e8;this.q="~US$ "+r.toFixed(2)+" restantes de ~US$ "+t.toFixed(2)+" neste mês ("+Math.max(0,Math.min(100,Math.round(r/t*100)))+"%)"}else this.q="o Puter não informou o saldo"}
   catch(e){this.q="indisponível agora ("+Diag(perr(e)).slice(0,70)+")"}this.ui()}};
